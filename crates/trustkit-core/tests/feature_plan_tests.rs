@@ -298,6 +298,21 @@ fn test_next_step_resolver_links_milestones_to_features_to_auto() {
         "docs/features/M01/M01-F01-caminho-feliz/spec.md",
     );
     assert_eq!(inspect_steps[0].command, "trustkit auto --feature M01-F01");
+
+    let auto_next_feat = NextStepResolver::for_auto_completed(Some("M01-F02"), None, "develop");
+    assert_eq!(
+        auto_next_feat[0].command,
+        "trustkit auto --feature M01-F02 --target develop"
+    );
+
+    let auto_next_ms = NextStepResolver::for_auto_completed(None, Some("M02"), "develop");
+    assert_eq!(
+        auto_next_ms[0].command,
+        "trustkit features plan --milestone M02"
+    );
+
+    let auto_all_done = NextStepResolver::for_auto_completed(None, None, "develop");
+    assert_eq!(auto_all_done[0].command, "trustkit pr --target develop");
 }
 
 #[test]

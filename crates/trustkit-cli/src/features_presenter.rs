@@ -5,7 +5,9 @@
 
 use crate::next_step_presenter::{JsonNextStep, NextStepPresenter};
 use serde::Serialize;
-use trustkit_core::entities::{NextStepRecommendation, NextStepResolver, PlannedFeature};
+use trustkit_core::entities::{
+    FeatureStatus, NextStepPriority, NextStepRecommendation, NextStepResolver, PlannedFeature,
+};
 use trustkit_core::use_cases::plan_features::PlanFeaturesOutcome;
 
 #[derive(Debug, Clone, Serialize)]
@@ -86,8 +88,34 @@ impl FeaturesPresenter {
         features: &[PlannedFeature],
         milestone_id: &str,
     ) -> Vec<NextStepRecommendation> {
-        let first_id = features.first().map(|f| f.feature_id.as_str());
-        NextStepResolver::for_features_plan(first_id, milestone_id)
+        if !features.is_empty()
+            && features
+                .iter()
+                .all(|f| f.status == FeatureStatus::Completed)
+        {
+            return vec![
+                NextStepRecommendation::new(
+                    NextStepPriority::Primary,
+                    "PRE-GATE-0",
+                    "trustkit milestones list",
+                    format!(
+                        "All features in milestone {milestone_id} are completed; inspect milestones to select the next milestone."
+                    ),
+                ),
+                NextStepRecommendation::new(
+                    NextStepPriority::Optional,
+                    "GATE-6",
+                    "trustkit pr --target develop",
+                    "Open Pull Request on demand for completed milestone work.",
+                ),
+            ];
+        }
+        let next_pending_id = features
+            .iter()
+            .find(|f| f.status != FeatureStatus::Completed)
+            .or_else(|| features.first())
+            .map(|f| f.feature_id.as_str());
+        NextStepResolver::for_features_plan(next_pending_id, milestone_id)
     }
 
     pub fn resolve_inspect_next_steps(f: &PlannedFeature) -> Vec<NextStepRecommendation> {
