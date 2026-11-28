@@ -210,6 +210,55 @@ impl NextStepResolver {
         ]
     }
 
+    pub fn for_auto_completed(
+        next_pending_feature: Option<&str>,
+        next_pending_milestone: Option<&str>,
+        target_branch: &str,
+    ) -> Vec<NextStepRecommendation> {
+        let branch = if target_branch.trim().is_empty() {
+            "develop"
+        } else {
+            target_branch
+        };
+        if let Some(f_id) = next_pending_feature {
+            return vec![
+                NextStepRecommendation::new(
+                    NextStepPriority::Primary,
+                    "GATE-0",
+                    format!("trustkit auto --feature {f_id} --target {branch}"),
+                    format!("Execute autonomous SDD cycle for the next pending feature {f_id}."),
+                ),
+                NextStepRecommendation::new(
+                    NextStepPriority::Optional,
+                    "GATE-6",
+                    format!("trustkit pr --target {branch}"),
+                    "Open Pull Request on demand if human code review is requested.",
+                ),
+            ];
+        }
+        if let Some(m_id) = next_pending_milestone {
+            return vec![
+                NextStepRecommendation::new(
+                    NextStepPriority::Primary,
+                    "PRE-GATE-0",
+                    format!("trustkit features plan --milestone {m_id}"),
+                    format!(
+                        "All features in current milestone completed; decompose next milestone {m_id} into executable features."
+                    ),
+                ),
+                NextStepRecommendation::new(
+                    NextStepPriority::Secondary,
+                    "GATE-0",
+                    format!("trustkit auto --milestone {m_id} --target {branch}"),
+                    format!(
+                        "Execute autonomous SDD cycles sequentially for next milestone {m_id}."
+                    ),
+                ),
+            ];
+        }
+        Self::for_merge(branch)
+    }
+
     pub fn for_cycle_status(
         cycle: &SddCycle,
         tasks: &[AtomicTask],

@@ -243,4 +243,19 @@ fn test_end_to_end_milestone_to_features_plan_list_and_inspect() {
         json: true,
     };
     features_cmd::execute_inspect_with_db(&inspect_args, true, &db_path).expect("inspect feature");
+
+    // Step 5: When M01-F01 is Completed, FeaturesPresenter must recommend M01-F02 (next pending)
+    repo.update_feature_status(
+        "M01-F01",
+        trustkit_core::entities::FeatureStatus::Completed,
+        "m01-f01-cycle",
+        "2026-11-28T00:00:00Z",
+    )
+    .expect("mark M01-F01 completed");
+    let updated_features = repo.list_features(Some("M01")).unwrap();
+    let steps = trustkit_cli::features_presenter::FeaturesPresenter::resolve_plan_next_steps(
+        &updated_features,
+        "M01",
+    );
+    assert_eq!(steps[0].command, "trustkit auto --feature M01-F02");
 }
