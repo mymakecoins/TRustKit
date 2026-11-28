@@ -6,6 +6,9 @@
 // Constitutional Principle VII: Zero Emojis and Zero AI Trailers.
 
 use std::path::Path;
+use trustkit_core::auto_progress_entities::{
+    AutoExecutionEvent, AutoProgressObserverPort, TaskExecutionStage,
+};
 use trustkit_core::entities::{
     CodeReviewEffortLevel, GateStage, GateVerdict, SemanticReviewFinding, TddPhase,
 };
@@ -227,6 +230,22 @@ impl AutonomousWaveOrchestrator {
         req: &MultiWaveExecutionRequest<'_>,
         deps: &MultiWaveDependencies<'_>,
     ) -> Result<MultiWaveExecutionOutcome, DomainViolation> {
+        self.execute_wave_loop_with_observer(req, deps, req.cycle_id, None)
+    }
+
+    pub fn execute_wave_loop_with_observer(
+        &self,
+        req: &MultiWaveExecutionRequest<'_>,
+        deps: &MultiWaveDependencies<'_>,
+        scope_label: &str,
+        observer: Option<&dyn AutoProgressObserverPort>,
+    ) -> Result<MultiWaveExecutionOutcome, DomainViolation> {
+        let emit = |event: AutoExecutionEvent| {
+            if let Some(obs) = observer {
+                obs.on_event(&event);
+            }
+        };
+
         if req.wave_indices.is_empty() {
             return Err(DomainViolation::InfrastructureBoundaryFault {
                 subsystem: "autonomous_wave_orchestrator".to_string(),
@@ -236,6 +255,7 @@ impl AutonomousWaveOrchestrator {
 
         let all_tasks = deps.repo.list_atomic_tasks(req.cycle_id)?;
         let mut executed_summaries = Vec::new();
+        let total_waves = req.wave_indices.len();
 
         for wave_idx in req.wave_indices {
             let wave_tasks: Vec<_> = all_tasks
@@ -254,12 +274,29 @@ impl AutonomousWaveOrchestrator {
                 });
             }
 
+            emit(AutoExecutionEvent::WaveStarted {
+                wave_index: *wave_idx,
+                total_waves,
+            });
+
             for task in wave_tasks {
+                emit(AutoExecutionEvent::TaskStarted {
+                    scope_label: scope_label.to_string(),
+                    task_id: task.task_id.clone(),
+                    title: task.title.clone(),
+                    wave_index: *wave_idx,
+                });
+
                 let allocation = deps.worktree_port.provision_worktree(
                     req.cycle_id,
                     &task.task_id,
                     req.target_branch,
                 )?;
+                emit(AutoExecutionEvent::TaskStageUpdated {
+                    scope_label: scope_label.to_string(),
+                    task_id: task.task_id.clone(),
+                    stage: TaskExecutionStage::WorktreeProvisioned,
+                });
                 let worktree_path = match allocation {
                     WorktreeAllocation::Provisioned { worktree_path, .. } => worktree_path,
                     _ => format!(".trustkit/worktrees/{}", task.task_id),
@@ -299,6 +336,11 @@ impl AutonomousWaveOrchestrator {
                         now_iso: req.now_iso.to_string(),
                     };
                     record_tdd_phase::execute(red_req, deps.repo, deps.supervisor)?;
+                    emit(AutoExecutionEvent::TaskStageUpdated {
+                        scope_label: scope_label.to_string(),
+                        task_id: task.task_id.clone(),
+                        stage: TaskExecutionStage::RedVerified,
+                    });
                 }
 
                 // Step 1.5: Dispatch Builder Agent between RED and GREEN (TASK-007 / RF-007)
@@ -310,6 +352,11 @@ impl AutonomousWaveOrchestrator {
                         &task.target_test_file,
                         &task.expected_files,
                     )?;
+                    emit(AutoExecutionEvent::TaskStageUpdated {
+                        scope_label: scope_label.to_string(),
+                        task_id: task.task_id.clone(),
+                        stage: TaskExecutionStage::BuilderDispatched,
+                    });
                 }
 
                 // Step 2: GREEN phase
@@ -324,6 +371,11 @@ impl AutonomousWaveOrchestrator {
                     now_iso: req.now_iso.to_string(),
                 };
                 record_tdd_phase::execute(green_req, deps.repo, deps.supervisor)?;
+                emit(AutoExecutionEvent::TaskStageUpdated {
+                    scope_label: scope_label.to_string(),
+                    task_id: task.task_id.clone(),
+                    stage: TaskExecutionStage::GreenVerified,
+                });
 
                 // Step 3: Code Review
                 let review_req = ReviewTaskCodeRequest {
@@ -334,6 +386,11 @@ impl AutonomousWaveOrchestrator {
                     now_iso: req.now_iso.to_string(),
                 };
                 review_task_code::execute(review_req, deps.repo, deps.reviewer)?;
+                emit(AutoExecutionEvent::TaskStageUpdated {
+                    scope_label: scope_label.to_string(),
+                    task_id: task.task_id.clone(),
+                    stage: TaskExecutionStage::CodeReviewed,
+                });
 
                 // Step 3.5: Commit verified task changes in worktree before merge (RN-001/RN-002)
                 let status_out = std::process::Command::new("git")
@@ -378,6 +435,17 @@ impl AutonomousWaveOrchestrator {
                     now_iso: req.now_iso.to_string(),
                 };
                 complete_task::execute(complete_req, deps.repo)?;
+
+                emit(AutoExecutionEvent::TaskStageUpdated {
+                    scope_label: scope_label.to_string(),
+                    task_id: task.task_id.clone(),
+                    stage: TaskExecutionStage::CommittedAndMerged,
+                });
+                emit(AutoExecutionEvent::TaskCompleted {
+                    scope_label: scope_label.to_string(),
+                    task_id: task.task_id.clone(),
+                    commit_sha: merged_sha.clone(),
+                });
 
                 executed_summaries.push(TaskExecutionSummary {
                     task_id: task.task_id,

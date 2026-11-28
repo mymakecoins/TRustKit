@@ -420,4 +420,5 @@ pub trait BuilderAgentDispatcherPort: Send + Sync {
     ) -> Result<SupervisedExecutionOutcome, DomainViolation>;
 }
 
+pub use crate::auto_progress_entities::AutoProgressObserverPort;
 pub use crate::update_entities::SelfUpdatePort;

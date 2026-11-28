@@ -1,5 +1,6 @@
 //! TRustKit CLI library and Composition Root.
 
+pub mod auto_progress_presenter;
 pub mod bootstrap;
 pub mod cli_contract;
 pub mod cli_gate_args;

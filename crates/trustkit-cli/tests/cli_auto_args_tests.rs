@@ -96,3 +96,53 @@ fn test_task_005_auto_positional_issue_arg() {
         _ => panic!("Expected Command::Auto"),
     }
 }
+
+#[test]
+fn test_auto_execute_without_agent_cmd_fails_in_non_interactive_mode() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db_path = dir.path().join("state.db");
+    let auto_args = AutoArgs {
+        target_ref: None,
+        issue: None,
+        spec: Some("docs/specs/exemplo/spec.md".to_string()),
+        feature: None,
+        milestone: None,
+        target: "develop".to_string(),
+        runtime: "auto".to_string(),
+        agent_cmd: "".to_string(),
+        json: true,
+    };
+
+    let result = trustkit_cli::commands::auto_cmd::execute_with_db(&auto_args, true, &db_path);
+    assert!(
+        result.is_err(),
+        "tk auto without --agent-cmd must alert and abort in non-interactive mode"
+    );
+    let err_msg = result.unwrap_err().to_string();
+    assert!(
+        err_msg.contains("--agent-cmd"),
+        "Error message must mention --agent-cmd: {err_msg}"
+    );
+}
+
+#[test]
+fn test_auto_parse_bare_agent_cmd_sets_auto() {
+    let args = vec![
+        "trustkit",
+        "auto",
+        "--feature",
+        "M01-F01",
+        "--agent-cmd",
+        "--target",
+        "develop",
+    ];
+    let cli = Cli::try_parse_from(args).expect("Should parse bare --agent-cmd");
+    match cli.command {
+        Command::Auto(auto_args) => {
+            assert_eq!(auto_args.feature.as_deref(), Some("M01-F01"));
+            assert_eq!(auto_args.agent_cmd, "auto");
+            assert_eq!(auto_args.target, "develop");
+        }
+        _ => panic!("Expected Command::Auto"),
+    }
+}

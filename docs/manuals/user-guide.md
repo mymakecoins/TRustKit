@@ -159,29 +159,29 @@ Para execucoes completamente desatendidas, o TRustKit disponibiliza o comando un
 - **Atomizacao Automatica (Gate 3):** Se o diretorio `tasks/` nao existir, o motor extrai da Matriz de Rastreabilidade (`spec.md`) ou da issue remota (`IssueBodyAtomizer`) as tarefas `tasks/TASK-NNN.md` no disco e no SQLite WAL.
 - **Circuit Breaker contra Ciclo Vazio (`EmptyTaskBacklogFault`):** Aborta a transicao para o Gate 4 com exit code 1 caso a especificacao resulte em zero tarefas executaveis.
 - **Scaffolding de Teste RED (`RedTestScaffolder`):** Sintetiza esqueletos de teste compilaveis na worktree, rejeitando filtros vazios (`ZeroFilteredTestsFault`) e mascaramento de erros de compilacao (`CompilationFailureInRedPhaseFault`).
-- **Builder Agent Dispatcher:** Despacha agentes construtores entre as fases RED e GREEN com isolamento de `CARGO_TARGET_DIR`.
+- **Builder Agent Dispatcher:** Despacha agentes construtores (`--agent-cmd`) entre as fases RED e GREEN com isolamento de `CARGO_TARGET_DIR`, passando o contexto completo da task (`TRUSTKIT_PROMPT`, `TRUSTKIT_TASK_ID`, `TRUSTKIT_SPEC_FILE`, `TRUSTKIT_TARGET_TEST_FILE`, `TRUSTKIT_EXPECTED_FILES` e placeholders `{task_id}`, `{spec_file}`, etc.) sem jamais reescrever testes RED. Suporta `--agent-cmd` sem valor (autodetecta `claude`, `gemini` ou `codex` no `PATH`), nome da CLI (`claude`, `gemini`, `codex`) ou comando customizado; se omitido, emite alerta explicito e pede confirmacao interativa (abortando em modo `--json`/nao interativo).
 - **Merge Acumulativo Seguro (`SafeWorktreeMerge`):** Integra tarefas concorrentes da mesma onda sem executar `git branch -f` destrutivo, preservando todo o historico de commits.
 
 ```bash
-# Execucao autonoma sobre uma Feature planejada (cria tasks e executa as waves da feature)
-tk auto --feature M01-F01 --target develop
-trustkit auto --feature M01-F01 --target develop
+# Execucao autonoma sobre uma Feature (auto-planeja Milestone se necessario e autodetecta agente)
+tk auto --feature M01-F01 --agent-cmd --target develop
+trustkit auto --feature M01-F01 --agent-cmd claude --target develop
 
 # Execucao autonoma sequencial de todas as Features pendentes de um Milestone
-tk auto --milestone M01 --target develop
+tk auto --milestone M01 --target develop --agent-cmd
 
 # Execucao autonoma a partir de issue remota (alto fluxo e multiplos colaboradores)
-trustkit auto --issue 42 --target develop
+trustkit auto --issue 42 --target develop --agent-cmd
 
 # Execucao autonoma a partir de arquivo de especificacao local (--spec ou alias --specs)
-trustkit auto --spec docs/specs/042-feature/spec.md --target develop
-tk auto --specs docs/specs/042-feature/spec.md --target develop
+trustkit auto --spec docs/specs/042-feature/spec.md --target develop --agent-cmd
+tk auto --specs docs/specs/042-feature/spec.md --target develop --agent-cmd
 
 # Com selecao explicita de runtime de terminal (auto, pty, native)
-trustkit auto --issue 42 --runtime pty
+trustkit auto --issue 42 --runtime pty --agent-cmd
 
 # Emissao de telemetria completa em JSON
-trustkit auto --issue 42 --json
+trustkit auto --issue 42 --agent-cmd claude --json
 ```
 
 ---
