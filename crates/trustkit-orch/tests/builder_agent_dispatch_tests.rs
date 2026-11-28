@@ -316,3 +316,204 @@ fn test_autonomous_wave_orchestrator_dispatches_builder_between_red_and_green() 
         "BuilderAgentDispatcherPort must have been called between RED and GREEN"
     );
 }
+
+#[test]
+fn test_builder_agent_dispatcher_never_rewrites_red_test_assertions() {
+    let dir = tempdir().expect("tempdir");
+    let wt_path = dir.path().to_str().expect("path");
+    let test_rel = "tests/m01_contract.test.ts";
+    let test_full = dir.path().join(test_rel);
+    std::fs::create_dir_all(test_full.parent().unwrap()).expect("mkdir");
+    let original_red_test = "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('red', () => {\n  assert.fail('TASK RED ASSERTION: TASK-001 not implemented yet');\n});\n";
+    std::fs::write(&test_full, original_red_test).expect("write red test");
+
+    let dispatcher = BuilderAgentDispatcher::new().with_agent_command("true");
+    let outcome = dispatcher
+        .dispatch_builder_in_worktree("cyc-1", "TASK-001", wt_path, test_rel, &[])
+        .expect("dispatch with agent_command should run");
+    assert_eq!(outcome.exit_code, 0);
+
+    let after = std::fs::read_to_string(&test_full).expect("read test");
+    assert!(
+        after.contains("TASK RED ASSERTION: TASK-001 not implemented yet"),
+        "BuilderAgentDispatcher must NEVER rewrite RED assertions into assert.ok(true): {after}"
+    );
+    assert!(
+        !after.contains("assert.ok(true)"),
+        "BuilderAgentDispatcher must NEVER inject assert.ok(true)"
+    );
+}
+
+#[test]
+fn test_builder_agent_dispatcher_fails_without_agent_command() {
+    let dir = tempdir().expect("tempdir");
+    let wt_path = dir.path().to_str().expect("path");
+    let dispatcher = BuilderAgentDispatcher::new();
+
+    let result = dispatcher.dispatch_builder_in_worktree(
+        "cyc-1",
+        "TASK-001",
+        wt_path,
+        "tests/m01.test.ts",
+        &["src/index.ts".to_string()],
+    );
+
+    assert!(
+        result.is_err(),
+        "Dispatcher without agent_command must fail instead of simulating implementation"
+    );
+    match result {
+        Err(DomainViolation::InfrastructureBoundaryFault { subsystem, details }) => {
+            assert_eq!(subsystem, "builder_agent_dispatcher");
+            assert!(details.contains("--agent-cmd"));
+        }
+        other => panic!("Expected InfrastructureBoundaryFault, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_builder_agent_dispatcher_passes_task_context_env_and_templates() {
+    let dir = tempdir().expect("tempdir");
+    let wt_path = dir.path().to_str().expect("path");
+    let out_file = dir.path().join("captured_context.txt");
+    let cmd = format!(
+        "sh -c 'printf \"%s|%s|%s|%s|%s|{{task_id}}|{{spec_file}}\" \"$TRUSTKIT_CYCLE_ID\" \"$TRUSTKIT_TASK_ID\" \"$TRUSTKIT_SPEC_FILE\" \"$TRUSTKIT_TARGET_TEST_FILE\" \"$TRUSTKIT_EXPECTED_FILES\" > {}'",
+        out_file.display()
+    );
+
+    let dispatcher = BuilderAgentDispatcher::new()
+        .with_spec_file("docs/specs/cyc-1/spec.md")
+        .with_agent_command(cmd);
+
+    let expected = vec!["src/domain.ts".to_string(), "src/app.ts".to_string()];
+    let outcome = dispatcher
+        .dispatch_builder_in_worktree(
+            "cyc-1",
+            "TASK-002",
+            wt_path,
+            "tests/domain.test.ts",
+            &expected,
+        )
+        .expect("dispatch with context should succeed");
+    assert_eq!(outcome.exit_code, 0);
+
+    let captured = std::fs::read_to_string(&out_file).expect("read captured context");
+    assert_eq!(
+        captured,
+        "cyc-1|TASK-002|docs/specs/cyc-1/spec.md|tests/domain.test.ts|src/domain.ts,src/app.ts|TASK-002|docs/specs/cyc-1/spec.md"
+    );
+}
+
+#[test]
+fn test_builder_agent_dispatcher_sets_trustkit_prompt_env_var() {
+    let dir = tempdir().expect("tempdir");
+    let wt_path = dir.path().to_str().expect("path");
+    let out_file = dir.path().join("captured_prompt.txt");
+    let cmd = format!(
+        "sh -c 'printf \"%s\" \"$TRUSTKIT_PROMPT\" > {}'",
+        out_file.display()
+    );
+
+    let dispatcher = BuilderAgentDispatcher::new()
+        .with_spec_file("docs/specs/cyc-2/spec.md")
+        .with_agent_command(cmd);
+
+    let outcome = dispatcher
+        .dispatch_builder_in_worktree(
+            "cyc-2",
+            "TASK-003",
+            wt_path,
+            "tests/adapter.test.ts",
+            &["src/adapter.ts".to_string()],
+        )
+        .expect("dispatch should succeed");
+    assert_eq!(outcome.exit_code, 0);
+
+    let prompt = std::fs::read_to_string(&out_file).expect("read captured prompt");
+    assert!(prompt.contains("TASK-003"));
+    assert!(prompt.contains("docs/specs/cyc-2/spec.md"));
+    assert!(prompt.contains("tests/adapter.test.ts"));
+    assert!(prompt.contains("src/adapter.ts"));
+}
+
+#[test]
+fn test_builder_agent_dispatcher_formats_known_agent_cli_invocation() {
+    let prompt = "Implement TASK-001";
+    assert_eq!(
+        BuilderAgentDispatcher::format_known_agent_args("agy", prompt),
+        Some(vec![
+            "-p".to_string(),
+            prompt.to_string(),
+            "--mode".to_string(),
+            "auto".to_string(),
+            "--dangerously-skip-permissions".to_string(),
+        ])
+    );
+    assert_eq!(
+        BuilderAgentDispatcher::format_known_agent_args("claude", prompt),
+        Some(vec![
+            "-p".to_string(),
+            prompt.to_string(),
+            "--permission-mode".to_string(),
+            "acceptEdits".to_string(),
+            "--allowedTools".to_string(),
+            "Edit,Write,Read,Glob,Grep,Bash".to_string(),
+        ])
+    );
+    assert_eq!(
+        BuilderAgentDispatcher::format_known_agent_args("gemini", prompt),
+        Some(vec![
+            "-p".to_string(),
+            prompt.to_string(),
+            "--yolo".to_string(),
+        ])
+    );
+    assert_eq!(
+        BuilderAgentDispatcher::format_known_agent_args("codex", prompt),
+        Some(vec![
+            "exec".to_string(),
+            prompt.to_string(),
+            "--full-auto".to_string(),
+        ])
+    );
+    assert_eq!(
+        BuilderAgentDispatcher::format_known_agent_args("custom-script", prompt),
+        None
+    );
+}
+
+#[test]
+fn test_builder_agent_dispatcher_auto_detect_fails_when_no_cli_in_path() {
+    let res = BuilderAgentDispatcher::resolve_auto_agent_from_dirs(&[]);
+    assert!(res.is_err());
+    let msg = res.unwrap_err().to_string();
+    assert!(
+        msg.contains("agy")
+            && msg.contains("claude")
+            && msg.contains("gemini")
+            && msg.contains("codex")
+    );
+}
+
+#[test]
+fn test_builder_agent_dispatcher_propagates_non_zero_agent_exit_code() {
+    let dir = tempdir().expect("tempdir");
+    let wt_path = dir.path().to_str().expect("path");
+    let dispatcher =
+        BuilderAgentDispatcher::new().with_agent_command("sh -c 'echo agent-err >&2; exit 42'");
+
+    let res = dispatcher.dispatch_builder_in_worktree(
+        "cyc-1",
+        "TASK-001",
+        wt_path,
+        "tests/m01.test.ts",
+        &[],
+    );
+    assert!(
+        res.is_err(),
+        "Non-zero exit code from builder agent must fail immediately instead of falling through to GREEN"
+    );
+    let msg = res.unwrap_err().to_string();
+    assert!(msg.contains("42"), "Must include exit code: {msg}");
+    assert!(msg.contains("agent-err"), "Must include stderr: {msg}");
+}

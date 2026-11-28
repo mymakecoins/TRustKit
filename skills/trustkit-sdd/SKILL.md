@@ -17,7 +17,7 @@ Quando o usuario digitar um comando iniciado por `tk `, `/tk `, `trustkit ` ou `
 1. Execute o comando **imediatamente** via terminal adicionando `--json` (caso ainda nao esteja presente).
 2. **NAO** leia previamente os arquivos referenciados em flags (`--prd`, `--adr`, `--spec`, `--file`, `--milestone`, `--from-prd`), pois o proprio binario Rust faz a leitura e validacao deterministica.
 3. **NAO** execute `--help`, `ls -la` ou `git status` exploratorios antes do comando.
-4. Ao receber o JSON do binario, apresente diretamente o resumo e o bloco `PROXIMO PASSO RECOMENDADO` extraido de `next_steps`.
+4. Ao receber o JSON do binario, apresente diretamente o resumo, a linha do tempo executiva extraida de `events` (quando presente, ex: em `tk auto --json`) e o bloco `PROXIMO PASSO RECOMENDADO` extraido de `next_steps`.
 
 ## Invariantes Obrigatorios
 

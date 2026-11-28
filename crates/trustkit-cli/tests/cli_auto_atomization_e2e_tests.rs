@@ -126,6 +126,8 @@ fn test_task_009_auto_atomizes_and_synthesizes_tasks_when_missing() {
             "docs/specs/feat-atom/spec.md",
             "--target",
             "develop",
+            "--agent-cmd",
+            "sh -c 'echo \"#[test] fn test_task_001_green() {}\" > \"$TRUSTKIT_TARGET_TEST_FILE\"'",
             "--json",
         ])
         .assert()
@@ -179,6 +181,8 @@ fn test_task_009_auto_triggers_empty_backlog_circuit_breaker() {
             "docs/specs/empty-spec/spec.md",
             "--target",
             "develop",
+            "--agent-cmd",
+            "true",
             "--json",
         ])
         .assert()

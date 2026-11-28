@@ -412,8 +412,10 @@ pub struct AutoArgs {
 
     #[arg(
         long,
+        num_args = 0..=1,
+        default_missing_value = "auto",
         default_value = "",
-        help = "Optional builder agent command to execute"
+        help = "Builder agent command ('agy', 'claude', 'gemini', 'codex', custom command, or bare '--agent-cmd' to auto-detect)"
     )]
     pub agent_cmd: String,
 

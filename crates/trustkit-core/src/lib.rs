@@ -4,6 +4,7 @@
 //! Constitutional Principle II: Absolute Prohibition of NULL & Special Cases.
 
 pub mod ast_entities;
+pub mod auto_progress_entities;
 pub mod certification_merge_pr_use_case;
 pub mod dual_axis_entities;
 pub mod dual_axis_scope_creep;

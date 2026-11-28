@@ -495,7 +495,7 @@ Para execucoes em que a especificacao formal ja existe ou os requisitos estao co
 - **Gate 1 (Spec Lint):** Valida o linter nativo AST em microssegundos (sem emojis, Gherkin e matriz fechada).
 - **Gate 2 (Spec Lock):** Sela a especificacao congelada com hash BLAKE3 criptografico.
 - **Gate 3 (Wave Plan & Atomizacao):** Atomiza deterministicamente a especificacao se `tasks/` nao existir, dispara o disjuntor `EmptyTaskBacklogFault` se houver zero tarefas e calcula as ondas DAG.
-- **Gate 4 (Multi-Wave TDD Loop & Builder Dispatch):** Sintetiza testes RED compilaveis, bloqueia filtros vazios (`ZeroFilteredTestsFault`) e erros de compilacao mascarados na fase RED (`CompilationFailureInRedPhaseFault`), despacha agentes construtores e comita alteracoes de tarefas em cada worktree antes da homologacao.
+- **Gate 4 (Multi-Wave TDD Loop & Builder Dispatch):** Sintetiza testes RED compilaveis, bloqueia filtros vazios (`ZeroFilteredTestsFault`) e erros de compilacao mascarados na fase RED (`CompilationFailureInRedPhaseFault`), despacha o agente construtor (`--agent-cmd`) com o contexto completo da task (`TRUSTKIT_PROMPT`, `TRUSTKIT_TASK_ID`, `TRUSTKIT_SPEC_FILE`, `TRUSTKIT_TARGET_TEST_FILE`, `TRUSTKIT_EXPECTED_FILES` e placeholders `{task_id}`, `{spec_file}`, etc.) sem jamais reescrever testes RED, e comita alteracoes reais em cada worktree. Aceita `--agent-cmd` sem valor (autodetecta `claude`, `gemini` ou `codex` no `PATH`), apenas o nome (`claude`, `gemini`, `codex`) ou comando customizado; se omitido, alerta explicitamente e exige confirmacao antes de iniciar (abortando em modo `--json`/nao interativo).
 - **Gate 5 (Gauntlet V2):** Executa auditoria Camada 0 e consolida vereditos dos criticos adversariais, de contrato, estaticos e Playwright.
 - **Gate 6 (Certify & Close):** Emite `gauntlet-report.md`, atualiza o card para `ReadyForTest` e realiza o fechamento formal via `close`.
 
@@ -505,20 +505,24 @@ tk milestone plan --prd docs/PRD_TRustKit.md --adr docs/ADR_001_TRustKit_Archite
 tk features plan --milestone M01
 tk features list --milestone M01
 tk features inspect M01-F01
-tk auto --feature M01-F01 --target develop
+tk auto --feature M01-F01 --target develop --agent-cmd
+
+# Execucao autonoma direta (auto-planeja Milestone/Feature se necessario e escolhe claude/gemini/codex):
+tk auto --feature M01-F01 --agent-cmd
+tk auto --feature M01-F01 --agent-cmd claude
 
 # Execucao em lote de todas as Features pendentes de um Milestone:
-tk auto --milestone M01 --target develop
+tk auto --milestone M01 --target develop --agent-cmd
 
 # A partir de uma issue remota do GitHub (alto fluxo e multiplos colaboradores):
-tk auto --issue 45 --target develop
+tk auto --issue 45 --target develop --agent-cmd
 
 # A partir de um arquivo local de especificacao (--spec ou alias --specs):
-tk auto --spec docs/specs/minha-feature/spec.md --target develop
-tk auto --specs docs/specs/minha-feature/spec.md --target develop
+tk auto --spec docs/specs/minha-feature/spec.md --target develop --agent-cmd
+tk auto --specs docs/specs/minha-feature/spec.md --target develop --agent-cmd
 
 # Modo Agente com saida JSON determinista (livre de nulos):
-tk auto --spec docs/specs/minha-feature/spec.md --target develop --runtime native --json
+tk auto --spec docs/specs/minha-feature/spec.md --target develop --runtime native --agent-cmd claude --json
 ```
 
 ---

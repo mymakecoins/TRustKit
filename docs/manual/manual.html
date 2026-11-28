@@ -1378,7 +1378,7 @@ tk pr --target develop</code></pre>
           <li><strong>Gate 1 (Spec Lint):</strong> Valida o linter nativo AST em microssegundos (sem emojis, Gherkin e matriz fechada).</li>
           <li><strong>Gate 2 (Spec Lock):</strong> Sela a especificacao congelada com hash BLAKE3 criptografico.</li>
           <li><strong>Gate 3 (Wave Plan &amp; Atomizacao):</strong> Atomiza deterministicamente a especificacao se <code>tasks/</code> nao existir, dispara o disjuntor <code>EmptyTaskBacklogFault</code> se houver zero tarefas e calcula as ondas DAG.</li>
-          <li><strong>Gate 4 (Multi-Wave TDD Loop &amp; Builder Dispatch):</strong> Sintetiza testes RED compilaveis, bloqueia filtros vazios (<code>ZeroFilteredTestsFault</code>) e erros de compilacao mascarados na fase RED (<code>CompilationFailureInRedPhaseFault</code>), despacha agentes construtores e comita alteracoes de tarefas em cada worktree antes da homologacao.</li>
+          <li><strong>Gate 4 (Multi-Wave TDD Loop &amp; Builder Dispatch):</strong> Sintetiza testes RED compilaveis, bloqueia filtros vazios (<code>ZeroFilteredTestsFault</code>) e erros de compilacao mascarados na fase RED (<code>CompilationFailureInRedPhaseFault</code>), despacha o agente construtor (<code>--agent-cmd</code>) com contexto completo da task (<code>TRUSTKIT_PROMPT</code>, <code>TRUSTKIT_TASK_ID</code>, <code>TRUSTKIT_SPEC_FILE</code>, <code>TRUSTKIT_TARGET_TEST_FILE</code>, <code>TRUSTKIT_EXPECTED_FILES</code> e placeholders) sem jamais reescrever testes RED. Suporta <code>--agent-cmd</code> sem valor (autodetecta <code>claude</code>, <code>gemini</code> ou <code>codex</code>), nome da CLI ou comando customizado; se omitido, alerta explicitamente e exige confirmacao.</li>
           <li><strong>Gate 5 (Gauntlet V2):</strong> Executa auditoria Camada 0 e consolida vereditos dos criticos adversariais, de contrato, estaticos e Playwright.</li>
           <li><strong>Gate 6 (Certify &amp; Close):</strong> Emite <code>gauntlet-report.md</code>, atualiza o card para <code>ReadyForTest</code> e realiza o fechamento formal via <code>close</code>.</li>
         </ul>
@@ -1392,8 +1392,8 @@ tk pr --target develop</code></pre>
 tk features plan --milestone M01
 tk features list --milestone M01
 tk features inspect M01-F01
-tk auto --feature M01-F01 --target develop
-tk auto --milestone M01 --target develop</code></pre>
+tk auto --feature M01-F01 --target develop --agent-cmd
+tk auto --milestone M01 --target develop --agent-cmd</code></pre>
         </div>
 
         <div class="code-container">
@@ -1401,7 +1401,7 @@ tk auto --milestone M01 --target develop</code></pre>
             <span>A partir de uma issue remota do GitHub (alto fluxo e multiplos colaboradores)</span>
             <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
           </div>
-          <pre><code>tk auto --issue 45 --target develop</code></pre>
+          <pre><code>tk auto --issue 45 --target develop --agent-cmd</code></pre>
         </div>
 
         <div class="code-container">
@@ -1409,8 +1409,8 @@ tk auto --milestone M01 --target develop</code></pre>
             <span>A partir de um arquivo local de especificacao (--spec ou --specs)</span>
             <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
           </div>
-          <pre><code>tk auto --spec docs/specs/minha-feature/spec.md --target develop
-tk auto --specs docs/specs/minha-feature/spec.md --target develop</code></pre>
+          <pre><code>tk auto --spec docs/specs/minha-feature/spec.md --target develop --agent-cmd
+tk auto --specs docs/specs/minha-feature/spec.md --target develop --agent-cmd</code></pre>
         </div>
 
         <div class="code-container">
@@ -1418,7 +1418,7 @@ tk auto --specs docs/specs/minha-feature/spec.md --target develop</code></pre>
             <span>Modo Agente com saida JSON determinista (livre de null)</span>
             <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
           </div>
-          <pre><code>tk auto --spec docs/specs/minha-feature/spec.md --target develop --runtime native --json</code></pre>
+          <pre><code>tk auto --spec docs/specs/minha-feature/spec.md --target develop --runtime native --agent-cmd claude --json</code></pre>
         </div>
       </div>
     </section>
