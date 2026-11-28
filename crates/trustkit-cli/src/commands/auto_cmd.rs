@@ -8,12 +8,13 @@
 use crate::cli_contract::AutoArgs;
 use crate::commands::init_cmd::{self, current_timestamps};
 use crate::error_handler::DomainOutcome;
+use crate::next_step_presenter::NextStepPresenter;
 use std::fs;
 use std::path::Path;
 use trustkit_ast::{MilestoneFeatureExtractor, SpecValidator, WaveExecutionPlanner};
 use trustkit_core::entities::{
     CriticKind, CycleStatus, EvidenceKind, ExecutionEvidence, FeatureStatus, GateStage,
-    GateVerdict, MilestoneStatus, SpecificationV2,
+    GateVerdict, MilestoneStatus, NextStepRecommendation, NextStepResolver, SpecificationV2,
 };
 use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::{
@@ -458,21 +459,57 @@ pub fn execute_with_db(
     gates_cleared.sort_unstable();
     gates_cleared.dedup();
 
+    let next_pending_feature = if let Some(ref feat) = active_feature {
+        repo.list_features(Some(&feat.milestone_id))
+            .ok()
+            .and_then(|list| {
+                list.into_iter()
+                    .find(|f| f.status != FeatureStatus::Completed)
+                    .map(|f| f.feature_id)
+            })
+    } else {
+        None
+    };
+
+    let next_pending_milestone = if active_feature.is_some() && next_pending_feature.is_none() {
+        repo.list_milestones(None).ok().and_then(|ms| {
+            ms.into_iter()
+                .find(|m| m.status != MilestoneStatus::Completed)
+                .map(|m| m.milestone_id)
+        })
+    } else {
+        None
+    };
+
+    let steps: Vec<NextStepRecommendation> = NextStepResolver::for_auto_completed(
+        next_pending_feature.as_deref(),
+        next_pending_milestone.as_deref(),
+        &args.target,
+    );
+
     if json_mode || args.json {
         let gates_str = gates_cleared
             .iter()
             .map(|g| g.to_string())
             .collect::<Vec<_>>()
             .join(",");
+        let next_steps_json = serde_json::to_string(&NextStepPresenter::to_json_vec(&steps))
+            .unwrap_or_else(|_| "[]".to_string());
         println!(
-            "{{\"verdict\":\"PASS\",\"cycle_id\":\"{}\",\"target_branch\":\"{}\",\"gates_cleared\":[{}],\"total_waves\":{},\"total_tasks\":{}}}",
-            active_cycle.cycle_id, args.target, gates_str, total_waves, total_tasks
+            "{{\"verdict\":\"PASS\",\"cycle_id\":\"{}\",\"target_branch\":\"{}\",\"gates_cleared\":[{}],\"total_waves\":{},\"total_tasks\":{},\"next_steps\":{}}}",
+            active_cycle.cycle_id,
+            args.target,
+            gates_str,
+            total_waves,
+            total_tasks,
+            next_steps_json
         );
     } else {
         println!(
-            "[PASS] Full autonomous cycle '{}' completed successfully across {} gates.",
+            "[PASS] Full autonomous cycle '{}' completed successfully across {} gates.{}",
             active_cycle.cycle_id,
-            gates_cleared.len()
+            gates_cleared.len(),
+            NextStepPresenter::render_ascii_block(&steps)
         );
     }
 
