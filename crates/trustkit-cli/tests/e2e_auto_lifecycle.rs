@@ -95,6 +95,8 @@ fn test_task_004_auto_lifecycle_nominal_gates_5_and_6() {
             "docs/specs/feat-auto/spec.md",
             "--target",
             "develop",
+            "--agent-cmd",
+            "sh -c 'echo \"#[test] fn test_task_001_green() {}\" > \"$TRUSTKIT_TARGET_TEST_FILE\"'",
             "--json",
         ])
         .assert()

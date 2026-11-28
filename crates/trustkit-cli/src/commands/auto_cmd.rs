@@ -5,13 +5,18 @@
 // Constitutional Principle VI: Focused Modular Clean Code (< 250 LOC).
 // Constitutional Principle VII: Zero Emojis and Zero AI Trailers.
 
+use crate::auto_progress_presenter::CliAutoProgressPresenter;
 use crate::cli_contract::AutoArgs;
 use crate::commands::init_cmd::{self, current_timestamps};
 use crate::error_handler::DomainOutcome;
 use crate::next_step_presenter::NextStepPresenter;
 use std::fs;
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 use trustkit_ast::{MilestoneFeatureExtractor, SpecValidator, WaveExecutionPlanner};
+use trustkit_core::auto_progress_entities::{
+    AutoExecutionEvent, AutoProgressObserverPort, FeatureEventSummary, TaskEventSummary,
+};
 use trustkit_core::entities::{
     CriticKind, CycleStatus, EvidenceKind, ExecutionEvidence, FeatureStatus, GateStage,
     GateVerdict, MilestoneStatus, NextStepRecommendation, NextStepResolver, SpecificationV2,
@@ -38,6 +43,44 @@ use trustkit_orch::autonomous_wave_orchestrator::{
 use trustkit_orch::worktree_provider::WorktreeIsolationProvider;
 use trustkit_orch::{AutonomousWaveOrchestrator, CycleCertificationReporter};
 
+/// Alerts the user before execution when `--agent-cmd` is not configured and requires confirmation.
+fn confirm_builder_agent_if_missing(
+    args: &AutoArgs,
+    json_mode: bool,
+) -> Result<(), DomainViolation> {
+    if !args.agent_cmd.trim().is_empty() {
+        return Ok(());
+    }
+
+    let is_tty = io::stdin().is_terminal() && !json_mode && !args.json;
+    if !is_tty {
+        return Err(DomainViolation::InfrastructureBoundaryFault {
+            subsystem: "auto_cmd".to_string(),
+            details: "No --agent-cmd configured. Provide --agent-cmd (e.g. --agent-cmd \"...\") to dispatch a builder agent, or run interactively to confirm proceeding without an agent.".to_string(),
+        });
+    }
+
+    println!("[trustkit] -------------------------------------------------------------");
+    println!("[trustkit] ALERTA: Nenhum --agent-cmd foi configurado.");
+    println!("[trustkit] Sem um agente construtor (--agent-cmd), nenhum codigo de producao");
+    println!("[trustkit] sera gerado automaticamente e a fase GREEN falhara se os testes");
+    println!("[trustkit] nao forem implementados.");
+    print!("[trustkit] Deseja continuar mesmo assim sem --agent-cmd? [s/N]: ");
+    let _ = io::stdout().flush();
+
+    let mut line = String::new();
+    let _ = io::stdin().lock().read_line(&mut line);
+    let trimmed = line.trim().to_lowercase();
+    if trimmed == "s" || trimmed == "sim" || trimmed == "y" || trimmed == "yes" {
+        return Ok(());
+    }
+
+    Err(DomainViolation::InfrastructureBoundaryFault {
+        subsystem: "auto_cmd".to_string(),
+        details: "Execution aborted: --agent-cmd not configured and user declined to proceed without a builder agent.".to_string(),
+    })
+}
+
 pub fn execute(args: &AutoArgs, json_mode: bool) -> Result<DomainOutcome, DomainViolation> {
     args.validate()?;
     let db_path = Path::new(".trustkit").join("state.db");
@@ -50,7 +93,26 @@ pub fn execute_with_db(
     db_path: &Path,
 ) -> Result<DomainOutcome, DomainViolation> {
     args.validate()?;
+    confirm_builder_agent_if_missing(args, json_mode)?;
+    execute_validated_with_db(args, json_mode, db_path)
+}
 
+fn execute_validated_with_db(
+    args: &AutoArgs,
+    json_mode: bool,
+    db_path: &Path,
+) -> Result<DomainOutcome, DomainViolation> {
+    let presenter = CliAutoProgressPresenter::new(json_mode || args.json);
+    execute_validated_with_presenter(args, json_mode, db_path, &presenter, true)
+}
+
+fn execute_validated_with_presenter(
+    args: &AutoArgs,
+    json_mode: bool,
+    db_path: &Path,
+    presenter: &CliAutoProgressPresenter,
+    emit_final_summary: bool,
+) -> Result<DomainOutcome, DomainViolation> {
     let repo_dir = Path::new(".");
     init_cmd::scaffold_gitignore(repo_dir)?;
     init_cmd::scaffold_trustkit_toml(repo_dir)?;
@@ -76,6 +138,16 @@ pub fn execute_with_db(
             let outcome = plan_features::execute(plan_req, &repo, &extractor, Some(&repo))?;
             features = outcome.plan.features;
         }
+        presenter.on_event(&AutoExecutionEvent::MilestoneFeaturesCreated {
+            milestone_id: m_id.clone(),
+            features: features
+                .iter()
+                .map(|f| FeatureEventSummary {
+                    feature_id: f.feature_id.clone(),
+                    title: f.title.clone(),
+                })
+                .collect(),
+        });
         for feat in features
             .iter()
             .filter(|f| f.status != FeatureStatus::Completed)
@@ -84,7 +156,9 @@ pub fn execute_with_db(
             single_args.target_ref = None;
             single_args.milestone = None;
             single_args.feature = Some(feat.feature_id.clone());
-            if let Err(err) = execute_with_db(&single_args, json_mode, db_path) {
+            if let Err(err) =
+                execute_validated_with_presenter(&single_args, json_mode, db_path, presenter, false)
+            {
                 return Err(DomainViolation::InfrastructureBoundaryFault {
                     subsystem: "auto_milestone_batch".to_string(),
                     details: format!(
@@ -92,6 +166,35 @@ pub fn execute_with_db(
                         feat.feature_id, m_id, err
                     ),
                 });
+            }
+        }
+        if emit_final_summary {
+            let next_pending_milestone = repo.list_milestones(None).ok().and_then(|ms| {
+                ms.into_iter()
+                    .find(|m| m.status != MilestoneStatus::Completed)
+                    .map(|m| m.milestone_id)
+            });
+            let steps = NextStepResolver::for_auto_completed(
+                None,
+                next_pending_milestone.as_deref(),
+                &args.target,
+            );
+            if json_mode || args.json {
+                let events_json = serde_json::to_string(&presenter.recorded_events())
+                    .unwrap_or_else(|_| "[]".to_string());
+                let next_steps_json =
+                    serde_json::to_string(&NextStepPresenter::to_json_vec(&steps))
+                        .unwrap_or_else(|_| "[]".to_string());
+                println!(
+                    "{{\"verdict\":\"PASS\",\"milestone_id\":\"{}\",\"target_branch\":\"{}\",\"events\":{},\"next_steps\":{}}}",
+                    m_id, args.target, events_json, next_steps_json
+                );
+            } else {
+                println!(
+                    "[PASS] Full autonomous milestone '{}' completed successfully.{}",
+                    m_id,
+                    NextStepPresenter::render_ascii_block(&steps)
+                );
             }
         }
         return Ok(DomainOutcome::Success);
@@ -102,12 +205,34 @@ pub fn execute_with_db(
     let mut active_feature = None;
 
     if let Some(ref f_id) = args.resolved_feature() {
-        let feat = repo.find_feature_by_id(f_id)?.ok_or_else(|| {
-            DomainViolation::InfrastructureBoundaryFault {
-                subsystem: "auto_cmd".to_string(),
-                details: format!("Feature '{}' not found in SQLite WAL", f_id),
+        let feat = match repo.find_feature_by_id(f_id)? {
+            Some(found) => found,
+            None => {
+                if let Some((m_prefix, _)) = f_id.split_once("-F")
+                    && !m_prefix.trim().is_empty()
+                {
+                    let m_id = crate::commands::features_cmd::resolve_or_ingest_milestone_id(
+                        &repo, m_prefix, &now_iso,
+                    )?;
+                    let existing = repo.list_features(Some(&m_id))?;
+                    if existing.is_empty() {
+                        let extractor = MilestoneFeatureExtractor;
+                        let plan_req = PlanFeaturesRequest {
+                            milestone_ref: m_id,
+                            output_dir: "docs/features".to_string(),
+                            now_iso: now_iso.clone(),
+                        };
+                        let _ = plan_features::execute(plan_req, &repo, &extractor, Some(&repo))?;
+                    }
+                }
+                repo.find_feature_by_id(f_id)?.ok_or_else(|| {
+                    DomainViolation::InfrastructureBoundaryFault {
+                        subsystem: "auto_cmd".to_string(),
+                        details: format!("Feature '{}' not found in SQLite WAL", f_id),
+                    }
+                })?
             }
-        })?;
+        };
         let _ = repo.update_feature_status(
             &feat.feature_id,
             FeatureStatus::InProgress,
@@ -117,6 +242,10 @@ pub fn execute_with_db(
         let _ =
             repo.update_milestone_status(&feat.milestone_id, MilestoneStatus::InProgress, &now_iso);
         resolved_spec = Some(feat.spec_file_path.clone());
+        presenter.on_event(&AutoExecutionEvent::FeatureStarted {
+            feature_id: feat.feature_id.clone(),
+            title: feat.title.clone(),
+        });
         active_feature = Some(feat);
     }
 
@@ -288,11 +417,29 @@ pub fn execute_with_db(
         }
     }
 
+    let scope_label = active_feature
+        .as_ref()
+        .map(|f| f.feature_id.clone())
+        .unwrap_or_else(|| active_cycle.cycle_id.clone());
+
     let db_tasks = repo.list_atomic_tasks(&active_cycle.cycle_id)?;
     if !db_tasks.is_empty() {
         let mut wave_indices: Vec<u32> = db_tasks.iter().map(|t| t.wave_index).collect();
         wave_indices.sort_unstable();
         wave_indices.dedup();
+
+        presenter.on_event(&AutoExecutionEvent::TasksCreated {
+            scope_label: scope_label.clone(),
+            waves_count: wave_indices.len(),
+            tasks: db_tasks
+                .iter()
+                .map(|t| TaskEventSummary {
+                    task_id: t.task_id.clone(),
+                    title: t.title.clone(),
+                    wave_index: t.wave_index,
+                })
+                .collect(),
+        });
 
         let pending_tasks = db_tasks
             .iter()
@@ -306,18 +453,25 @@ pub fn execute_with_db(
             let supervisor =
                 trustkit_orch::AsyncExecutionSupervisor::new().with_env_vars(cache_envs);
             let reviewer = DefaultSemanticCodeReviewer::new();
-            let mut dispatcher = trustkit_orch::BuilderAgentDispatcher::new()
-                .with_caching_policy(exec_policy.caching)
-                .with_batch_config(exec_policy.batching);
-            if !args.agent_cmd.is_empty() {
-                dispatcher = dispatcher.with_agent_command(&args.agent_cmd);
-            }
+            let dispatcher_opt = if args.agent_cmd.trim().is_empty() {
+                None
+            } else {
+                Some(
+                    trustkit_orch::BuilderAgentDispatcher::new()
+                        .with_caching_policy(exec_policy.caching)
+                        .with_batch_config(exec_policy.batching)
+                        .with_spec_file(target_spec.to_string_lossy().to_string())
+                        .with_agent_command(&args.agent_cmd),
+                )
+            };
             let deps = MultiWaveDependencies {
                 repo: &repo,
                 worktree_port: &worktree_port,
                 supervisor: &supervisor,
                 reviewer: &reviewer,
-                builder_dispatcher: Some(&dispatcher),
+                builder_dispatcher: dispatcher_opt
+                    .as_ref()
+                    .map(|d| d as &dyn trustkit_core::ports::BuilderAgentDispatcherPort),
             };
             let multi_req = MultiWaveExecutionRequest {
                 cycle_id: &active_cycle.cycle_id,
@@ -325,7 +479,12 @@ pub fn execute_with_db(
                 target_branch: &args.target,
                 now_iso: &now_iso,
             };
-            let _ = AutonomousWaveOrchestrator::new().execute_wave_loop(&multi_req, &deps)?;
+            let _ = AutonomousWaveOrchestrator::new().execute_wave_loop_with_observer(
+                &multi_req,
+                &deps,
+                &scope_label,
+                Some(presenter),
+            )?;
 
             if !json_mode && !args.json {
                 let latest_tasks = repo.list_atomic_tasks(&active_cycle.cycle_id)?;
@@ -352,6 +511,10 @@ pub fn execute_with_db(
         }
     }
     gates_cleared.push(4);
+    presenter.on_event(&AutoExecutionEvent::GateCleared {
+        gate_number: 4,
+        summary: format!("Tasks de {} implementadas", scope_label),
+    });
 
     let ast_req = AuditAstLayer0Request {
         cycle_id: active_cycle.cycle_id.clone(),
@@ -404,6 +567,10 @@ pub fn execute_with_db(
         }
     }
     gates_cleared.push(5);
+    presenter.on_event(&AutoExecutionEvent::GateCleared {
+        gate_number: 5,
+        summary: format!("Gauntlet e auditoria AST de {} aprovados", scope_label),
+    });
 
     let reporter = CycleCertificationReporter::new();
     let spec_obj = SpecificationV2 {
@@ -434,8 +601,15 @@ pub fn execute_with_db(
     };
     let _ = merge_cycle::execute(merge_req, &repo, &board)?;
     gates_cleared.push(6);
+    presenter.on_event(&AutoExecutionEvent::GateCleared {
+        gate_number: 6,
+        summary: format!("Certificacao e merge de {} concluidos", scope_label),
+    });
 
     if let Some(ref feat) = active_feature {
+        presenter.on_event(&AutoExecutionEvent::FeatureCompleted {
+            feature_id: feat.feature_id.clone(),
+        });
         let _ = repo.update_feature_status(
             &feat.feature_id,
             FeatureStatus::Completed,
@@ -487,30 +661,35 @@ pub fn execute_with_db(
         &args.target,
     );
 
-    if json_mode || args.json {
-        let gates_str = gates_cleared
-            .iter()
-            .map(|g| g.to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        let next_steps_json = serde_json::to_string(&NextStepPresenter::to_json_vec(&steps))
-            .unwrap_or_else(|_| "[]".to_string());
-        println!(
-            "{{\"verdict\":\"PASS\",\"cycle_id\":\"{}\",\"target_branch\":\"{}\",\"gates_cleared\":[{}],\"total_waves\":{},\"total_tasks\":{},\"next_steps\":{}}}",
-            active_cycle.cycle_id,
-            args.target,
-            gates_str,
-            total_waves,
-            total_tasks,
-            next_steps_json
-        );
-    } else {
-        println!(
-            "[PASS] Full autonomous cycle '{}' completed successfully across {} gates.{}",
-            active_cycle.cycle_id,
-            gates_cleared.len(),
-            NextStepPresenter::render_ascii_block(&steps)
-        );
+    if emit_final_summary {
+        if json_mode || args.json {
+            let gates_str = gates_cleared
+                .iter()
+                .map(|g| g.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let events_json = serde_json::to_string(&presenter.recorded_events())
+                .unwrap_or_else(|_| "[]".to_string());
+            let next_steps_json = serde_json::to_string(&NextStepPresenter::to_json_vec(&steps))
+                .unwrap_or_else(|_| "[]".to_string());
+            println!(
+                "{{\"verdict\":\"PASS\",\"cycle_id\":\"{}\",\"target_branch\":\"{}\",\"gates_cleared\":[{}],\"total_waves\":{},\"total_tasks\":{},\"events\":{},\"next_steps\":{}}}",
+                active_cycle.cycle_id,
+                args.target,
+                gates_str,
+                total_waves,
+                total_tasks,
+                events_json,
+                next_steps_json
+            );
+        } else {
+            println!(
+                "[PASS] Full autonomous cycle '{}' completed successfully across {} gates.{}",
+                active_cycle.cycle_id,
+                gates_cleared.len(),
+                NextStepPresenter::render_ascii_block(&steps)
+            );
+        }
     }
 
     Ok(DomainOutcome::Success)

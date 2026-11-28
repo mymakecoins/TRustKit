@@ -339,25 +339,25 @@ trustkit status --json</code></pre>
 
     <section id="auto">
       <h2>4. Modo Autonomo de Ponta a Ponta (trustkit auto v2.2)</h2>
-      <p>Executa de forma autonoma e desatendida todo o ciclo do Gate 0 ao Gate 6 com reconciliacao de ciclos concorrentes, atomizacao de tarefas (Gate 3), protecao por Circuit Breaker (EmptyTaskBacklogFault), sintese de testes RED compilaveis e merge cumulativo seguro sem force reset:</p>
-      <pre><code># Executa ciclo SDD completo sobre uma Feature planejada (criando tasks e waves)
-tk auto --feature M01-F01 --target develop
+      <p>Executa de forma autonoma e desatendida todo o ciclo do Gate 0 ao Gate 6 com reconciliacao de ciclos concorrentes, atomizacao de tarefas (Gate 3), protecao por Circuit Breaker (EmptyTaskBacklogFault), sintese de testes RED compilaveis, despacho de agente construtor via <code>--agent-cmd</code> (autodetectando <code>claude</code>, <code>gemini</code> ou <code>codex</code>, com alerta e confirmacao caso omitido e sem reescrita de testes RED) e merge cumulativo seguro sem force reset:</p>
+      <pre><code># Executa ciclo SDD completo sobre uma Feature (auto-planeja Milestone se necessario e autodetecta agente)
+tk auto --feature M01-F01 --agent-cmd --target develop
 
 # Executa todas as Features pendentes do Milestone M01 em sequencia
-tk auto --milestone M01 --target develop
+tk auto --milestone M01 --target develop --agent-cmd
 
 # Executa ciclo completo a partir de uma issue remota (alto fluxo e multiplos colaboradores)
-trustkit auto --issue 42 --target develop
+trustkit auto --issue 42 --target develop --agent-cmd
 
 # Com resolucao declarativa de ciclos ativos no SQLite WAL
-trustkit auto --issue 42 --new --close-merged
+trustkit auto --issue 42 --new --close-merged --agent-cmd claude
 
 # Executa ciclo completo a partir de arquivo de especificacao local (--spec ou --specs)
-trustkit auto --spec docs/specs/042-feature/spec.md --target develop
-tk auto --specs docs/specs/042-feature/spec.md --target develop
+trustkit auto --spec docs/specs/042-feature/spec.md --target develop --agent-cmd
+tk auto --specs docs/specs/042-feature/spec.md --target develop --agent-cmd
 
 # Execucao com selecao explicita de runtime de terminal (auto, pty, native)
-trustkit auto --issue 42 --runtime pty</code></pre>
+trustkit auto --issue 42 --runtime pty --agent-cmd</code></pre>
     </section>
 
     <section id="gates">

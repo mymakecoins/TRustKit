@@ -18,6 +18,7 @@ use trustkit_core::ports::{
 #[derive(Debug, Clone)]
 pub struct BuilderAgentDispatcher {
     agent_command: Option<String>,
+    spec_file: Option<String>,
     cargo_target_dir_prefix: String,
     custom_prefix_set: bool,
     caching_policy: ToolCachingPolicy,
@@ -34,6 +35,7 @@ impl BuilderAgentDispatcher {
     pub fn new() -> Self {
         Self {
             agent_command: None,
+            spec_file: None,
             cargo_target_dir_prefix: "target/isolated".to_string(),
             custom_prefix_set: false,
             caching_policy: ToolCachingPolicy::default(),
@@ -43,6 +45,11 @@ impl BuilderAgentDispatcher {
 
     pub fn with_agent_command(mut self, cmd: impl Into<String>) -> Self {
         self.agent_command = Some(cmd.into());
+        self
+    }
+
+    pub fn with_spec_file(mut self, spec_file: impl Into<String>) -> Self {
+        self.spec_file = Some(spec_file.into());
         self
     }
 
@@ -82,6 +89,98 @@ impl BuilderAgentDispatcher {
             task_id.to_lowercase().replace('-', "_")
         )
     }
+
+    /// Formats non-interactive CLI arguments for known coding agent CLIs.
+    pub fn format_known_agent_args(bin: &str, prompt: &str) -> Option<Vec<String>> {
+        let name = Path::new(bin)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(bin)
+            .to_ascii_lowercase();
+        match name.as_str() {
+            "agy" | "antigravity" => Some(vec![
+                "-p".to_string(),
+                prompt.to_string(),
+                "--mode".to_string(),
+                "auto".to_string(),
+                "--dangerously-skip-permissions".to_string(),
+            ]),
+            "claude" => Some(vec![
+                "-p".to_string(),
+                prompt.to_string(),
+                "--permission-mode".to_string(),
+                "acceptEdits".to_string(),
+                "--allowedTools".to_string(),
+                "Edit,Write,Read,Glob,Grep,Bash".to_string(),
+            ]),
+            "gemini" => Some(vec![
+                "-p".to_string(),
+                prompt.to_string(),
+                "--yolo".to_string(),
+            ]),
+            "codex" => Some(vec![
+                "exec".to_string(),
+                prompt.to_string(),
+                "--full-auto".to_string(),
+            ]),
+            _ => None,
+        }
+    }
+
+    /// Resolves an installed coding agent CLI from the provided PATH directories.
+    pub fn resolve_auto_agent_from_dirs(
+        dirs: &[std::path::PathBuf],
+    ) -> Result<String, DomainViolation> {
+        let candidates = ["agy", "claude", "gemini", "codex"];
+        for candidate in candidates {
+            for dir in dirs {
+                let full = dir.join(candidate);
+                if full.is_file() {
+                    return Ok(candidate.to_string());
+                }
+            }
+        }
+        Err(DomainViolation::InfrastructureBoundaryFault {
+            subsystem: "builder_agent_dispatcher".to_string(),
+            details: "Auto-detection for --agent-cmd failed: none of 'agy', 'claude', 'gemini', or 'codex' were found in PATH. Pass an explicit command like --agent-cmd agy.".to_string(),
+        })
+    }
+
+    fn resolve_auto_agent_command() -> Result<String, DomainViolation> {
+        let path_var = std::env::var_os("PATH").unwrap_or_default();
+        let dirs: Vec<std::path::PathBuf> = std::env::split_paths(&path_var).collect();
+        Self::resolve_auto_agent_from_dirs(&dirs)
+    }
+
+    fn build_autonomous_prompt(
+        cycle_id: &str,
+        task_id: &str,
+        spec_file: &str,
+        worktree_path: &str,
+        target_test_file: &str,
+        expected_files_csv: &str,
+    ) -> String {
+        let task_md_rel = format!("docs/specs/{cycle_id}/tasks/{task_id}.md");
+        let task_md_hint = if Path::new(worktree_path).join(&task_md_rel).exists() {
+            format!("2. Read the task blueprint: {task_md_rel}\n")
+        } else {
+            String::new()
+        };
+        let expected_hint = if expected_files_csv.is_empty() {
+            "derive from the project layout and specification".to_string()
+        } else {
+            expected_files_csv.to_string()
+        };
+        format!(
+            "Implement task {task_id} for cycle {cycle_id} in the current worktree.\n\
+             1. Read the specification: {spec_file}\n\
+             {task_md_hint}\
+             3. Inspect the failing RED test file: {target_test_file}\n\
+             4. Implement the real production code and update {target_test_file} with real assertions matching the specification (never trivial stubs like assert.ok(true) or expect(true).toBe(true)).\n\
+             5. Expected target files: {expected_hint}\n\
+             6. Run the project test suite and ensure all tests pass before finishing."
+        )
+    }
 }
 
 impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
@@ -101,6 +200,16 @@ impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
             });
         }
 
+        let raw_cmd = self
+            .agent_command
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .ok_or_else(|| DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "builder_agent_dispatcher".to_string(),
+                details: "No --agent-cmd configured; refusing to simulate task implementation without a builder agent.".to_string(),
+            })?;
+
         for file in expected_files {
             let file_path = wt.join(file);
             if !file_path.exists() {
@@ -115,74 +224,139 @@ impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
             }
         }
 
-        let test_path = wt.join(_target_test_file);
-        if test_path.exists()
-            && let Ok(content) = fs::read_to_string(&test_path)
-            && content.contains("TASK RED ASSERTION:")
-        {
-            let rust_panic =
-                format!("panic!(\"TASK RED ASSERTION: {task_id} not implemented yet\");");
-            let ts_throw =
-                format!("throw new Error('TASK RED ASSERTION: {task_id} not implemented yet');");
-            let node_fail =
-                format!("assert.fail('TASK RED ASSERTION: {task_id} not implemented yet');");
-            let py_assert =
-                format!("assert False, \"TASK RED ASSERTION: {task_id} not implemented yet\"");
-            let go_fatal =
-                format!("t.Fatalf(\"TASK RED ASSERTION: {task_id} not implemented yet\")");
-
-            let green_content = content
-                .replace(
-                    &rust_panic,
-                    "let green = true;\n    assert!(green, \"GREEN verified\");",
-                )
-                .replace(&ts_throw, "expect(true).toBe(true);")
-                .replace(&node_fail, "assert.ok(true);")
-                .replace(&py_assert, "assert True")
-                .replace(&go_fatal, "t.Log(\"GREEN verified\")");
-            let _ = fs::write(&test_path, green_content);
-        }
-
-        let supervisor = AsyncExecutionSupervisor::new();
-        let target_dir = self.resolve_target_dir(task_id);
-
-        let request = if let Some(cmd) = &self.agent_command {
-            let parts: Vec<String> = cmd.split_whitespace().map(|s| s.to_string()).collect();
-            if parts.is_empty() {
-                return Err(DomainViolation::InfrastructureBoundaryFault {
-                    subsystem: "builder_agent_dispatcher".to_string(),
-                    details: "Builder agent command cannot be empty".to_string(),
-                });
-            }
-            SupervisedExecutionRequest {
-                command: parts[0].clone(),
-                args: parts[1..].to_vec(),
-                working_dir: worktree_path.to_string(),
-                timeout_ms: 120_000,
-            }
-        } else if wt.join("Cargo.toml").exists() {
-            SupervisedExecutionRequest {
-                command: "cargo".to_string(),
-                args: vec!["check".to_string(), "--target-dir".to_string(), target_dir],
-                working_dir: worktree_path.to_string(),
-                timeout_ms: 120_000,
-            }
-        } else if wt.join("package.json").exists() {
-            SupervisedExecutionRequest {
-                command: "node".to_string(),
-                args: vec!["--version".to_string()],
-                working_dir: worktree_path.to_string(),
-                timeout_ms: 30_000,
-            }
+        let resolved_cmd_raw = if raw_cmd.eq_ignore_ascii_case("auto") {
+            Self::resolve_auto_agent_command()?
         } else {
-            SupervisedExecutionRequest {
-                command: "true".to_string(),
-                args: vec![],
-                working_dir: worktree_path.to_string(),
-                timeout_ms: 10_000,
-            }
+            raw_cmd.to_string()
         };
 
-        supervisor.execute_supervised(&request)
+        let resolved_spec = self
+            .spec_file
+            .clone()
+            .unwrap_or_else(|| format!("docs/specs/{_cycle_id}/spec.md"));
+        let expected_files_csv = expected_files.join(",");
+        let autonomous_prompt = Self::build_autonomous_prompt(
+            _cycle_id,
+            task_id,
+            &resolved_spec,
+            worktree_path,
+            _target_test_file,
+            &expected_files_csv,
+        );
+
+        let has_templates = resolved_cmd_raw.contains("{cycle_id}")
+            || resolved_cmd_raw.contains("{task_id}")
+            || resolved_cmd_raw.contains("{spec_file}")
+            || resolved_cmd_raw.contains("{target_test_file}")
+            || resolved_cmd_raw.contains("{expected_files}")
+            || resolved_cmd_raw.contains("{worktree_path}");
+
+        let rendered_cmd = resolved_cmd_raw
+            .replace("{cycle_id}", _cycle_id)
+            .replace("{task_id}", task_id)
+            .replace("{spec_file}", &resolved_spec)
+            .replace("{target_test_file}", _target_test_file)
+            .replace("{expected_files}", &expected_files_csv)
+            .replace("{worktree_path}", worktree_path);
+
+        let parts = split_shell_command(&rendered_cmd)?;
+        if parts.is_empty() {
+            return Err(DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "builder_agent_dispatcher".to_string(),
+                details: "Builder agent command cannot be empty".to_string(),
+            });
+        }
+
+        let (command, args) = if !has_templates && parts.len() == 1 {
+            if let Some(known_args) = Self::format_known_agent_args(&parts[0], &autonomous_prompt) {
+                (parts[0].clone(), known_args)
+            } else {
+                (parts[0].clone(), Vec::new())
+            }
+        } else {
+            (parts[0].clone(), parts[1..].to_vec())
+        };
+
+        let supervisor = AsyncExecutionSupervisor::new().with_env_vars(vec![
+            ("TRUSTKIT_CYCLE_ID".to_string(), _cycle_id.to_string()),
+            ("TRUSTKIT_TASK_ID".to_string(), task_id.to_string()),
+            ("TRUSTKIT_SPEC_FILE".to_string(), resolved_spec),
+            (
+                "TRUSTKIT_TARGET_TEST_FILE".to_string(),
+                _target_test_file.to_string(),
+            ),
+            ("TRUSTKIT_EXPECTED_FILES".to_string(), expected_files_csv),
+            (
+                "TRUSTKIT_WORKTREE_PATH".to_string(),
+                worktree_path.to_string(),
+            ),
+            ("TRUSTKIT_PROMPT".to_string(), autonomous_prompt),
+        ]);
+
+        let request = SupervisedExecutionRequest {
+            command: command.clone(),
+            args,
+            working_dir: worktree_path.to_string(),
+            timeout_ms: 600_000,
+        };
+
+        let outcome = supervisor.execute_supervised(&request)?;
+        if outcome.exit_code != 0 {
+            return Err(DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "builder_agent_dispatcher".to_string(),
+                details: format!(
+                    "Builder agent '{}' exited with code {} for {} (stdout: {}; stderr: {})",
+                    command,
+                    outcome.exit_code,
+                    task_id,
+                    outcome.stdout_tail.trim(),
+                    outcome.stderr_tail.trim()
+                ),
+            });
+        }
+        Ok(outcome)
     }
+}
+
+/// Splits a command string into executable and arguments while preserving single/double quoted segments.
+fn split_shell_command(cmd: &str) -> Result<Vec<String>, DomainViolation> {
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = cmd.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some(q) if ch == q => {
+                quote = None;
+            }
+            Some(_) if ch == '\\' && quote == Some('"') => {
+                if let Some(next_ch) = chars.next() {
+                    current.push(next_ch);
+                }
+            }
+            Some(_) => current.push(ch),
+            None if ch == '\'' || ch == '"' => {
+                quote = Some(ch);
+            }
+            None if ch.is_whitespace() => {
+                if !current.is_empty() {
+                    parts.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(ch),
+        }
+    }
+
+    if quote.is_some() {
+        return Err(DomainViolation::InfrastructureBoundaryFault {
+            subsystem: "builder_agent_dispatcher".to_string(),
+            details: "Unterminated quote in --agent-cmd".to_string(),
+        });
+    }
+
+    if !current.is_empty() {
+        parts.push(current);
+    }
+    Ok(parts)
 }

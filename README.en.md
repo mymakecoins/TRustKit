@@ -98,23 +98,23 @@ For 100% autonomous execution of the entire SDD lifecycle (Gates 0 to 6) from a 
 - **Automatic Task Atomization (Gate 3):** Decomposes the Traceability Matrix (`spec.md`) or remote issue body (`IssueBodyAtomizer`) into atomic tasks `tasks/TASK-NNN.md` on disk and SQLite WAL when the directory is not present.
 - **Empty Task Backlog Circuit Breaker (`EmptyTaskBacklogFault`):** Halts Gate 4 transition immediately with POSIX exit code 1 if a specification yields zero actionable tasks.
 - **Compilable RED Test Scaffolding (`RedTestScaffolder`):** Synthesizes compilable RED test suites in worktrees, preventing zero-filtered runs (`ZeroFilteredTestsFault`) and distinguishing syntax/compilation faults from true domain assertion failures (`CompilationFailureInRedPhaseFault`).
-- **Builder Agent Dispatcher:** Dispatches builder agents between RED and GREEN phases under isolated `CARGO_TARGET_DIR`.
+- **Builder Agent Dispatcher:** Dispatches builder agents (`--agent-cmd`) between RED and GREEN phases under isolated `CARGO_TARGET_DIR`, passing full task context (`TRUSTKIT_PROMPT`, `TRUSTKIT_TASK_ID`, `TRUSTKIT_SPEC_FILE`, `TRUSTKIT_TARGET_TEST_FILE`, `TRUSTKIT_EXPECTED_FILES` and `{task_id}`/`{spec_file}` templates) without ever rewriting RED tests. Supports bare `--agent-cmd` (auto-detecting `claude`, `gemini`, or `codex` in `PATH`), CLI name (`--agent-cmd claude|gemini|codex`), or custom commands; omitting `--agent-cmd` prints an explicit warning and requires interactive confirmation (aborting in `--json`/non-TTY mode).
 - **Safe Accumulative Merging (`SafeWorktreeMerge`):** Merges concurrent tasks in the wave cleanly without destructive `git branch -f`, preserving all commit histories.
 
 ```bash
-# Execute full deterministic cycle on a planned Feature decomposed from a Milestone
-tk auto --feature M01-F01 [--target develop] [--runtime auto|pty|native] [--json]
-trustkit auto --feature M01-F01 [--target develop] [--runtime auto|pty|native] [--json]
+# Execute full deterministic cycle on a Feature (auto-plans Milestone if needed and auto-detects agent)
+tk auto --feature M01-F01 --agent-cmd [--target develop] [--runtime auto|pty|native] [--json]
+trustkit auto --feature M01-F01 --agent-cmd claude [--target develop] [--runtime auto|pty|native] [--json]
 
 # Execute all pending Features of a Milestone sequentially
-tk auto --milestone M01 [--target develop] [--runtime auto|pty|native] [--json]
+tk auto --milestone M01 --target develop --agent-cmd [--runtime auto|pty|native] [--json]
 
 # Execute full deterministic cycle from a remote GitHub issue (high-throughput multi-collaborator teams)
-trustkit auto --issue <ISSUE_ID> [--target develop] [--runtime auto|pty|native] [--json]
+trustkit auto --issue <ISSUE_ID> --agent-cmd [--target develop] [--runtime auto|pty|native] [--json]
 
 # Execute full deterministic cycle from a local specification file (--spec or --specs alias)
-trustkit auto --spec <SPEC_PATH> [--target develop] [--runtime auto|pty|native] [--json]
-tk auto --specs <SPEC_PATH> [--target develop] [--runtime auto|pty|native] [--json]
+trustkit auto --spec <SPEC_PATH> --agent-cmd [--target develop] [--runtime auto|pty|native] [--json]
+tk auto --specs <SPEC_PATH> --agent-cmd [--target develop] [--runtime auto|pty|native] [--json]
 ```
 
 ### 3-Tier Decomposition Pipeline: PRD & ADR -> Milestones -> Features -> Auto Waves (`tk milestone` -> `tk features` -> `tk auto`)
