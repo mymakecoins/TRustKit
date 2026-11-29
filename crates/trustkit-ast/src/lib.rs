@@ -20,6 +20,7 @@ pub mod seam_classifier;
 pub mod spec_linter;
 pub mod spec_matrix_atomizer;
 pub mod spec_validator;
+pub mod task_neighborhood_slicer;
 pub mod task_parser;
 pub mod test_integrity_auditor;
 pub mod ts_assertion_counter;
@@ -49,6 +50,9 @@ pub use rust_assertion_counter::RustAssertionCounter;
 pub use spec_linter::{SpecLintVerdict, SpecLintViolation, SpecLinter};
 pub use spec_matrix_atomizer::SpecMatrixAtomizer;
 pub use spec_validator::SpecValidator;
+pub use task_neighborhood_slicer::{
+    DEFAULT_TASK_NEIGHBORHOOD_LINE_BUDGET, TaskNeighborhoodRequest, TaskNeighborhoodSlicer,
+};
 pub use test_integrity_auditor::TestIntegrityAuditor;
 pub use ts_assertion_counter::{TsAssertionCounter, TsTestAnalysis};
 pub use wave_coupling_analyzer::WaveCouplingAnalyzer;

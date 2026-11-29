@@ -210,3 +210,81 @@ fn test_task_009_atomizer_and_synthesizer_in_memory_contract() {
     assert_eq!(created.len(), 1);
     assert!(tasks_dir.join("TASK-001.md").exists());
 }
+
+#[test]
+fn test_auto_with_issue_flag_fetches_github_issue_and_materializes_spec() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().expect("tempdir");
+    let base_dir = dir.path();
+    init_git_repo(base_dir);
+
+    let bin_dir = base_dir.join("fake-bin");
+    fs::create_dir_all(&bin_dir).expect("create fake-bin");
+
+    let gh_script = bin_dir.join("gh");
+    let issue_json = serde_json::json!({
+        "number": 60,
+        "title": "[FEAT-ORCH/CORE] StatefulWorktreeSandbox",
+        "body": "## Contexto\n\nIsolamento de portas e banco efemero.\n\n## Matriz de Rastreabilidade e Tarefas Atomicas\n\n| Regra | Requisito | Task | Componente | Arquivo de Teste | Evidencia |\n|---|---|---|---|---|---|\n| RN-M2-01 | RF-M2-01 | TASK-001 | WorktreeSandboxPolicy | tests/auto_issue_60_test.rs | EV-001-sandbox.json |\n\n## Cenarios Gherkin\n\n- **Dado**: uma onda no Gate 4 com multiplas tarefas\n- **Quando**: o provider provisiona as worktrees e executa os testes TDD\n- **Entao**: cada worktree recebe portas exclusivas sem colisao\n"
+    })
+    .to_string();
+
+    let script_content = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"api\" ]; then\n  echo \"dev-tester\"\n  exit 0\nfi\nif [ \"$1\" = \"issue\" ] && [ \"$2\" = \"view\" ]; then\n  case \"$*\" in\n    *\"title,body\"*)\n      printf '%s\\n' '{issue_json}'\n      exit 0\n      ;;\n    *)\n      printf '{{\"id\":\"I_1\",\"projectItems\":[]}}\\n'\n      exit 0\n      ;;\n  esac\nfi\nexit 0\n"
+    );
+    fs::write(&gh_script, script_content).expect("write fake gh");
+    let mut perms = fs::metadata(&gh_script).expect("metadata").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&gh_script, perms).expect("chmod +x");
+
+    let path_env = format!(
+        "{}:{}",
+        bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    let mut auto_cmd = Command::cargo_bin("trustkit").expect("trustkit binary");
+    let assert = auto_cmd
+        .current_dir(base_dir)
+        .env("PATH", path_env)
+        .args([
+            "auto",
+            "--issue",
+            "60",
+            "--target",
+            "develop",
+            "--agent-cmd",
+            "sh -c 'echo \"#[test] fn test_issue_60_green() {}\" > \"$TRUSTKIT_TARGET_TEST_FILE\"'",
+            "--json",
+        ])
+        .assert()
+        .success()
+        .code(0);
+
+    let stdout_str = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let json_val: Value = serde_json::from_str(&stdout_str).expect("Valid JSON response expected");
+    assert_eq!(json_val["verdict"], "PASS");
+
+    let specs_root = base_dir.join("docs").join("specs");
+    let cycle_dir = fs::read_dir(&specs_root)
+        .expect("docs/specs exists")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with("issue-60-"))
+                .unwrap_or(false)
+        })
+        .expect("issue-60 cycle dir must exist");
+
+    assert!(
+        cycle_dir.join("spec.md").exists(),
+        "spec.md must be materialized"
+    );
+    assert!(
+        cycle_dir.join("tasks").join("TASK-001.md").exists(),
+        "TASK-001.md must be atomized from issue spec"
+    );
+}

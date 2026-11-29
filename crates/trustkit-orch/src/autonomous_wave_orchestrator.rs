@@ -335,7 +335,20 @@ impl AutonomousWaveOrchestrator {
                         timeout_ms: 60_000,
                         now_iso: req.now_iso.to_string(),
                     };
-                    record_tdd_phase::execute(red_req, deps.repo, deps.supervisor)?;
+                    if let Err(err) =
+                        record_tdd_phase::execute(red_req.clone(), deps.repo, deps.supervisor)
+                    {
+                        if matches!(err, DomainViolation::TddLifecycleViolation { .. })
+                            && trustkit_ast::RedTestScaffolder::append_red_contract_if_missing(
+                                Path::new(&worktree_path),
+                                &target,
+                            )?
+                        {
+                            record_tdd_phase::execute(red_req, deps.repo, deps.supervisor)?;
+                        } else {
+                            return Err(err);
+                        }
+                    }
                     emit(AutoExecutionEvent::TaskStageUpdated {
                         scope_label: scope_label.to_string(),
                         task_id: task.task_id.clone(),
