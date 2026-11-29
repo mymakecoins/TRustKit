@@ -17,6 +17,7 @@ use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::{WorktreeIsolationPort, WorktreeStatus};
 use trustkit_core::special_cases::WorktreeAllocation;
 
+use crate::worktree_merge_dirty_guard::SandboxTeardownAndMergeGuard;
 use crate::worktree_provider::WorktreeIsolationProvider;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -298,11 +299,14 @@ impl WorktreeIsolationPort for StatefulWorktreeProvider {
         worktree_path: &str,
         target_branch: &str,
     ) -> Result<String, DomainViolation> {
-        let merged_sha =
-            self.inner
-                .merge_and_prune_worktree(task_id, worktree_path, target_branch)?;
+        let report = SandboxTeardownAndMergeGuard::new(self.policy.clone()).teardown_and_merge(
+            &self.inner,
+            task_id,
+            worktree_path,
+            target_branch,
+        )?;
         let mut guard = self.lock_registry()?;
         guard.release(task_id.trim());
-        Ok(merged_sha)
+        Ok(report.merged_commit_sha)
     }
 }
