@@ -26,6 +26,7 @@ pub mod wave_board_port_allocator;
 pub mod wave_board_server_sse;
 pub mod wave_board_snapshot_builder;
 pub mod worktree_provider;
+pub mod worktree_provision_notification;
 
 pub use async_supervisor::AsyncExecutionSupervisor;
 pub use autonomous_wave_orchestrator::{
@@ -48,3 +49,4 @@ pub use tool_cache_batch_executor::{
 };
 pub use visual_evidence_guard::VisualEvidenceGuard;
 pub use worktree_provider::WorktreeIsolationProvider;
+pub use worktree_provision_notification::{StatefulWorktreeProvider, StatefulWorktreeProvision};
