@@ -32,6 +32,7 @@ pub use crate::update_entities::{
     SelfUpdateReport, SelfUpdateRequest, SelfUpdateStatus, UpdateInstallStrategy,
 };
 pub use crate::use_cases::run_autonomous_cycle::{AutonomousCycleOutcome, AutonomousCycleRequest};
+pub use crate::worktree_sandbox_policy::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SddCycle {
