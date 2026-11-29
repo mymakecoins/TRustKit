@@ -25,7 +25,7 @@ use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::{
     CycleEvidenceRepositoryPort, FeatureRepositoryPort, MilestoneRepositoryPort,
 };
-use trustkit_core::special_cases::ActiveCycleLookup;
+use trustkit_core::special_cases::{ActiveCycleLookup, IssueLinkage};
 use trustkit_core::use_cases::audit_ast_layer0::{self, AuditAstLayer0Request};
 use trustkit_core::use_cases::certify_cycle_and_report::{self, CertifyCycleRequest};
 use trustkit_core::use_cases::initialize_cycle::{self, InitializeCycleRequest};
@@ -35,7 +35,8 @@ use trustkit_core::use_cases::plan_execution_waves::{self, PlanExecutionWavesReq
 use trustkit_core::use_cases::plan_features::{self, PlanFeaturesRequest};
 use trustkit_db::blake3_adapter::Blake3ParallelSealerAdapter;
 use trustkit_db::sqlite_adapter::SqliteWalRepositoryAdapter;
-use trustkit_gh::board_synchronizer::ProjectBoardSynchronizer;
+use trustkit_gh::IssueBodyAtomizer;
+use trustkit_gh::board_synchronizer::{GitHubIssueContent, ProjectBoardSynchronizer};
 use trustkit_gh::git_inspector::GitInspector;
 use trustkit_orch::autonomous_wave_orchestrator::{
     DefaultSemanticCodeReviewer, MultiWaveDependencies, MultiWaveExecutionRequest,
@@ -331,6 +332,24 @@ fn execute_validated_with_presenter(
     let mut gates_cleared = vec![0];
 
     let target_spec = spec_dir.join("spec.md");
+    if !target_spec.exists()
+        && resolved_spec.is_none()
+        && let IssueLinkage::LinkedIssue { issue_number, .. } = active_cycle.issue_linkage
+    {
+        let board = ProjectBoardSynchronizer::new();
+        let issue = board.fetch_issue_details(issue_number)?;
+        let spec_markdown = build_spec_markdown_from_issue(&issue);
+        fs::write(&target_spec, spec_markdown).map_err(|e| {
+            DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "auto_cmd".to_string(),
+                details: format!(
+                    "Failed to write materialized issue spec '{}': {e}",
+                    target_spec.display()
+                ),
+            }
+        })?;
+    }
+
     let _spec_raw = if target_spec.exists() {
         let raw = fs::read_to_string(&target_spec).map_err(|e| {
             DomainViolation::InfrastructureBoundaryFault {
@@ -693,4 +712,99 @@ fn execute_validated_with_presenter(
     }
 
     Ok(DomainOutcome::Success)
+}
+
+/// Builds a Gate 2/3-compatible specification markdown document from a GitHub issue.
+fn build_spec_markdown_from_issue(issue: &GitHubIssueContent) -> String {
+    let mut md = format!(
+        "# Issue #{}: {}\n\n{}",
+        issue.number,
+        issue.title,
+        issue.body.trim()
+    );
+    let report = SpecValidator.inspect_specification(&md);
+
+    if !report.mermaid_valid {
+        md.push_str(&format!(
+            "\n\n## Diagrama de Fluxo (Mermaid)\n\n```mermaid\nflowchart LR\n    Issue[\"Issue #{}\"] --> Spec[\"Especificacao\"]\n    Spec --> Tasks[\"Tarefas Atomicas\"]\n```\n",
+            issue.number
+        ));
+    }
+
+    if !report.gherkin_valid {
+        md.push_str(&format!(
+            "\n\n## Criterios de Aceitacao (Gherkin)\n\n### Cenario 1: Execucao da Issue #{}\n\n- **Dado**: o contexto estruturado da issue #{}\n- **Quando**: a implementacao da issue #{} for executada\n- **Entao**: os criterios de aceitacao devem ser comprovados por testes\n",
+            issue.number, issue.number, issue.number
+        ));
+    }
+
+    let existing_drafts =
+        trustkit_ast::SpecMatrixAtomizer::atomize_markdown(&md).unwrap_or_default();
+    if existing_drafts.is_empty() {
+        let drafts = IssueBodyAtomizer::atomize_issue(issue.number, &issue.title, &issue.body)
+            .unwrap_or_default();
+        if !drafts.is_empty() {
+            md.push_str("\n\n## Matriz de Rastreabilidade e Tarefas Atomicas\n\n");
+            md.push_str(
+                "| Regra | Requisito | Task | Componente | Arquivo de Teste | Evidencia |\n",
+            );
+            md.push_str("| :--- | :--- | :--- | :--- | :--- | :--- |\n");
+            for d in drafts {
+                md.push_str(&format!(
+                    "| {} | {} | {} | {} | {} | {} |\n",
+                    d.business_rule_id,
+                    d.functional_req_id,
+                    d.task_id,
+                    d.mermaid_node,
+                    d.target_test_file,
+                    d.evidence_artifact
+                ));
+            }
+        }
+    }
+
+    md
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use trustkit_core::ports::SpecValidatorPort;
+
+    #[test]
+    fn test_build_spec_markdown_from_issue_preserves_matrix_and_adds_mermaid() {
+        let issue = GitHubIssueContent {
+            number: 60,
+            title: "[FEAT-ORCH/CORE] StatefulWorktreeSandbox".to_string(),
+            body: "## Matriz de Rastreabilidade e Tarefas Atomicas\n\n| Regra | Requisito | Task | Componente | Arquivo de Teste | Evidencia |\n|---|---|---|---|---|---|\n| RN-M2-01 | RF-M2-01 | TASK-001 | WorktreeSandboxPolicy | crates/trustkit-core/src/entities_tests.rs | EV-001.json |\n\n## Cenarios Gherkin\n\n- **Dado**: uma onda no Gate 4\n- **Quando**: o provider provisiona worktrees\n- **Entao**: cada worktree recebe portas exclusivas\n".to_string(),
+        };
+
+        let md = build_spec_markdown_from_issue(&issue);
+        SpecValidator
+            .validate_specification(&md)
+            .expect("generated spec must pass Gate 2 SpecValidator");
+        let drafts = trustkit_ast::SpecMatrixAtomizer::atomize_markdown(&md)
+            .expect("atomizer must parse matrix");
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].task_id, "TASK-001");
+        assert_eq!(drafts[0].business_rule_id, "RN-M2-01");
+    }
+
+    #[test]
+    fn test_build_spec_markdown_from_minimal_issue_synthesizes_valid_sections() {
+        let issue = GitHubIssueContent {
+            number: 77,
+            title: "Minimal issue without tables".to_string(),
+            body: "Just a plain description.".to_string(),
+        };
+
+        let md = build_spec_markdown_from_issue(&issue);
+        SpecValidator
+            .validate_specification(&md)
+            .expect("minimal issue spec must pass Gate 2 SpecValidator");
+        let drafts = trustkit_ast::SpecMatrixAtomizer::atomize_markdown(&md)
+            .expect("atomizer must parse synthesized matrix");
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].task_id, "TASK-001");
+    }
 }

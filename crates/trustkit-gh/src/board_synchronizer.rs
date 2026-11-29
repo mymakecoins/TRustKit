@@ -4,10 +4,20 @@
 
 use crate::identity_guard::GitHubIdentityGuard;
 use crate::pr_gateway::PullRequestGateway;
+use serde::Deserialize;
 use std::process::Command;
 use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::{ProjectBoardGatewayPort, PullRequestDetails, PullRequestOutcome};
 use trustkit_core::special_cases::{BoardColumn, BoardSyncOutcome, IdentityVerification};
+
+/// Title and body content fetched from a GitHub issue.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GitHubIssueContent {
+    pub number: u64,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+}
 
 #[derive(Debug, Default, Clone)]
 pub struct ProjectBoardSynchronizer {
@@ -20,6 +30,59 @@ impl ProjectBoardSynchronizer {
             pr_gateway: PullRequestGateway::new(),
         }
     }
+
+    /// Fetches issue number, title, and body from GitHub via the `gh` CLI.
+    pub fn fetch_issue_details(
+        &self,
+        issue_number: u64,
+    ) -> Result<GitHubIssueContent, DomainViolation> {
+        let output = Command::new("gh")
+            .args([
+                "issue",
+                "view",
+                &issue_number.to_string(),
+                "--json",
+                "number,title,body",
+            ])
+            .output()
+            .map_err(|e| DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "github_issue_fetch".to_string(),
+                details: format!("Failed to spawn 'gh issue view {issue_number}': {e}"),
+            })?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "github_issue_fetch".to_string(),
+                details: format!("'gh issue view {issue_number}' failed: {stderr}"),
+            });
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        parse_issue_json(&stdout)
+    }
+}
+
+/// Parses JSON output from `gh issue view --json number,title,body`.
+pub fn parse_issue_json(raw: &str) -> Result<GitHubIssueContent, DomainViolation> {
+    #[derive(Deserialize)]
+    struct RawIssue {
+        number: u64,
+        title: String,
+        body: Option<String>,
+    }
+
+    let parsed: RawIssue =
+        serde_json::from_str(raw).map_err(|e| DomainViolation::InfrastructureBoundaryFault {
+            subsystem: "github_issue_fetch".to_string(),
+            details: format!("Invalid JSON from 'gh issue view': {e}"),
+        })?;
+
+    Ok(GitHubIssueContent {
+        number: parsed.number,
+        title: parsed.title,
+        body: parsed.body.unwrap_or_default(),
+    })
 }
 
 impl ProjectBoardGatewayPort for ProjectBoardSynchronizer {
@@ -118,6 +181,26 @@ mod tests {
         assert!(matches!(
             res,
             Err(DomainViolation::AstIntegrityOrInvariantViolation { .. })
+        ));
+    }
+
+    #[test]
+    fn test_parse_issue_json_handles_valid_and_null_body() {
+        let json = r#"{"number":60,"title":"Test Issue","body":"Body markdown"}"#;
+        let parsed = parse_issue_json(json).expect("valid issue JSON");
+        assert_eq!(parsed.number, 60);
+        assert_eq!(parsed.title, "Test Issue");
+        assert_eq!(parsed.body, "Body markdown");
+
+        let null_body = r#"{"number":61,"title":"Empty Body","body":null}"#;
+        let parsed_null = parse_issue_json(null_body).expect("null body must default to empty");
+        assert_eq!(parsed_null.number, 61);
+        assert_eq!(parsed_null.body, "");
+
+        let invalid = parse_issue_json("{not-json");
+        assert!(matches!(
+            invalid,
+            Err(DomainViolation::InfrastructureBoundaryFault { .. })
         ));
     }
 }
