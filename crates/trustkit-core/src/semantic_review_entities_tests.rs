@@ -91,3 +91,57 @@ fn test_security_review_verdict_vulnerabilities_detected_report_line() {
         "FAIL (1 vulnerabilidades detectadas)"
     );
 }
+
+#[test]
+fn test_cross_vendor_consensus_policy_rejects_same_vendor_reviewer_when_enforced() {
+    let policy = CrossVendorConsensusPolicy {
+        builder_family: ModelVendorFamily::Claude,
+        reviewer_families: vec![ModelVendorFamily::Claude, ModelVendorFamily::Gemini],
+        enforce_heterogeneous_vendors: true,
+    };
+
+    let result = policy.validate_heterogeneity();
+    assert!(result.is_err());
+}
+
+#[test]
+fn test_cross_vendor_consensus_policy_accepts_distinct_reviewer_families() {
+    let policy = CrossVendorConsensusPolicy {
+        builder_family: ModelVendorFamily::Claude,
+        reviewer_families: vec![ModelVendorFamily::Gemini, ModelVendorFamily::Codex],
+        enforce_heterogeneous_vendors: true,
+    };
+
+    assert!(policy.validate_heterogeneity().is_ok());
+    assert_eq!(
+        ModelVendorFamily::from_agent_name("agy"),
+        ModelVendorFamily::Antigravity
+    );
+    assert_eq!(
+        ModelVendorFamily::from_agent_name("gemini"),
+        ModelVendorFamily::Gemini
+    );
+    assert_eq!(
+        ModelVendorFamily::from_agent_name("codex"),
+        ModelVendorFamily::Codex
+    );
+    assert_eq!(
+        ModelVendorFamily::from_agent_name("claude"),
+        ModelVendorFamily::Claude
+    );
+}
+
+#[test]
+fn test_consensus_jury_verdict_requires_unanimous_pass() {
+    let unanimous = ConsensusJuryVerdict::from_member_approvals(&[
+        (ModelVendorFamily::Gemini, true, 0),
+        (ModelVendorFamily::Codex, true, 0),
+    ]);
+    assert!(unanimous.is_unanimous_pass());
+
+    let split = ConsensusJuryVerdict::from_member_approvals(&[
+        (ModelVendorFamily::Gemini, true, 0),
+        (ModelVendorFamily::Codex, false, 1),
+    ]);
+    assert!(!split.is_unanimous_pass());
+}
