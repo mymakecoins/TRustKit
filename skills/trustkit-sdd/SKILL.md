@@ -58,17 +58,17 @@ Caso o usuario retome uma sessao sem saber o estado atual, execute `trustkit sta
 Para execucao 100% autonoma de ponta a ponta sem intervencoes manuais. O motor v2.2 atomiza tarefas a partir da especificacao ou issue se `tasks/` nao existir, dispara disjuntor `EmptyTaskBacklogFault` para especificacoes vazias, sintetiza scaffolds RED compilaveis e realiza merge seguro. Suporta execucao a partir de uma Feature planejada (`--feature`), de todas as Features de um Milestone (`--milestone`), ou diretamente via `--issue` e `--spec` / `--specs` para projetos de alto fluxo com multiplos colaboradores:
 ```bash
 # Execucao autonoma sobre uma Feature extraida de um Milestone
-tk auto --feature <FEATURE_ID> [--target develop] [--runtime auto|pty|native] --json
-trustkit auto --feature <FEATURE_ID> [--target develop] [--runtime auto|pty|native] --json
+tk auto --feature <FEATURE_ID> [--reviewer-agents gemini,codex] [--target develop] [--runtime auto|pty|native] --json
+trustkit auto --feature <FEATURE_ID> [--reviewer-agents gemini,codex] [--target develop] [--runtime auto|pty|native] --json
 
 # Execucao autonoma sequencial de todas as Features de um Milestone
 tk auto --milestone <MILESTONE_ID> [--target develop] [--runtime auto|pty|native] --json
 
 # Execucao autonoma a partir de issue remota (alto fluxo e multiplos colaboradores)
-trustkit auto --issue <ISSUE_ID> [--target develop] [--runtime auto|pty|native] --json
+trustkit auto --issue <ISSUE_ID> [--reviewer-agents gemini,codex] [--target develop] [--runtime auto|pty|native] --json
 
 # Execucao autonoma a partir de especificacao local (--spec ou alias --specs)
-trustkit auto --spec <CAMINHO_SPEC> [--target develop] [--runtime auto|pty|native] --json
+trustkit auto --spec <CAMINHO_SPEC> [--reviewer-agents gemini,codex] [--target develop] [--runtime auto|pty|native] --json
 tk auto --specs <CAMINHO_SPEC> [--target develop] [--runtime auto|pty|native] --json
 ```
 
@@ -119,10 +119,13 @@ Apos a aprovacao pelo linter com veredito CleanPass, congele a especificacao com
 trustkit spec lock [--spec <CAMINHO_SPEC>] --json
 ```
 
-### Gate 3: Tarefas Atomicas e Planejamento de Ondas
+### Gate 3: Tarefas Atomicas, Planejamento de Ondas e Kanban Board
 Elabore as tarefas atomicas em `tasks/TASK-NNN.md` (ou permita que `trustkit auto` atomize a partir da Matriz de Rastreabilidade ou da Issue) e planeje o DAG de ondas paralelas:
 ```bash
 trustkit wave plan --json
+trustkit board up --json
+trustkit board status --json
+trustkit board down --json
 ```
 Nota de Governanca: se o backlog de tarefas atomicas resultar vazio no Gate 3, o disjuntor `EmptyTaskBacklogFault` bloqueia imediatamente o ciclo com exit code 1.
 
@@ -142,8 +145,11 @@ trustkit task test <TASK_ID> --phase red --json
 # Registra a fase GREEN (sucesso obrigatorio comprovado)
 trustkit task test <TASK_ID> --phase green --json
 
-# Realiza revisao semantica estrita de codigo (Dual-Axis: Standards/Smells e Spec Compliance)
-trustkit task review <TASK_ID> [--effort high|medium|low] --json
+# Auditoria anti-slop, deduplicacao AST e profundidade de modulos (Gate 4 Refactor)
+trustkit task simplify <TASK_ID> [--path <PATH>] --json
+
+# Realiza revisao semantica estrita de codigo (Dual-Axis + juri multi-modelo opcional)
+trustkit task review <TASK_ID> [--effort high|medium|low] [--reviewer-agents gemini,codex] --json
 
 # Conclui a tarefa atomica
 trustkit task complete <TASK_ID> --json
@@ -160,20 +166,23 @@ Execute a auditoria lexica/AST da Camada 0 e os criticos da Camada 1:
 # Camada 0: Scanner lexico, invariantes, ausencia de emojis e integridade de assercoes
 trustkit gauntlet ast-audit --json
 
-# Camada 1: Swarm de criticos concorrentes e guardiao de evidencias visuais
-trustkit gauntlet run --json
+# Camada 1: Swarm de criticos concorrentes, consenso multi-modelo e guardiao de evidencias visuais
+trustkit gauntlet run [--reviewer-agents gemini,codex] --json
 
 # Diagnostico caso o disjuntor (Circuit Breaker) seja acionado apos falhas
 trustkit doctor --json
 ```
 
-### Gate 6: Certificacao, Merge e Pull Request Sob Demanda
-Gere o relatorio oficial de certificacao, faca o merge e abra o PR sob demanda:
+### Gate 6: Certificacao, Fechamento e Pull Request Sob Demanda
+Gere o relatorio oficial de certificacao, feche o ciclo SDD (`close`) e abra o PR sob demanda:
 ```bash
 # Consolida evidencias e gera gauntlet-report.md
 trustkit done --json
 
-# Executa merge deterministico para a branch alvo
+# Fecha o ciclo SDD ativo e transiciona a issue para ReadyForTest
+trustkit close --json
+
+# Executa merge deterministico para a branch alvo (DEPRECATED: use 'trustkit close')
 trustkit merge --target develop --json
 
 # Abre Pull Request no GitHub Projects (apenas sob demanda do usuario)
