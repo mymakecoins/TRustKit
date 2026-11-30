@@ -338,12 +338,14 @@ impl AutonomousWaveOrchestrator {
                     if let Err(err) =
                         record_tdd_phase::execute(red_req.clone(), deps.repo, deps.supervisor)
                     {
-                        if matches!(err, DomainViolation::TddLifecycleViolation { .. })
-                            && trustkit_ast::RedTestScaffolder::append_red_contract_if_missing(
-                                Path::new(&worktree_path),
-                                &target,
-                            )?
-                        {
+                        if matches!(
+                            err,
+                            DomainViolation::TddLifecycleViolation { .. }
+                                | DomainViolation::ZeroFilteredTestsFault { .. }
+                        ) && trustkit_ast::RedTestScaffolder::append_red_contract_if_missing(
+                            Path::new(&worktree_path),
+                            &target,
+                        )? {
                             record_tdd_phase::execute(red_req, deps.repo, deps.supervisor)?;
                         } else {
                             return Err(err);
