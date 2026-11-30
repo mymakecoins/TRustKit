@@ -517,3 +517,58 @@ fn test_builder_agent_dispatcher_propagates_non_zero_agent_exit_code() {
     assert!(msg.contains("42"), "Must include exit code: {msg}");
     assert!(msg.contains("agent-err"), "Must include stderr: {msg}");
 }
+
+#[test]
+fn test_builder_agent_dispatch_tests_multi_model_jury_rejects_same_vendor() {
+    let dir = tempdir().expect("tempdir");
+    let policy = trustkit_core::semantic_review_entities::CrossVendorConsensusPolicy {
+        builder_family: trustkit_core::semantic_review_entities::ModelVendorFamily::Claude,
+        reviewer_families: vec![
+            trustkit_core::semantic_review_entities::ModelVendorFamily::Claude,
+        ],
+        enforce_heterogeneous_vendors: true,
+    };
+    let dispatcher = trustkit_orch::builder_agent_dispatch::MultiModelJuryDispatcher::new(policy);
+
+    let res = dispatcher.dispatch_readonly_jury(dir.path(), "diff --git", "# Spec");
+    assert!(
+        res.is_err(),
+        "Same-vendor reviewer must be rejected when heterogeneous consensus is enforced"
+    );
+}
+
+#[test]
+fn test_builder_agent_dispatch_tests_multi_model_jury_dispatches_readonly_and_unanimous() {
+    let dir = tempdir().expect("tempdir");
+    let policy = trustkit_core::semantic_review_entities::CrossVendorConsensusPolicy {
+        builder_family: trustkit_core::semantic_review_entities::ModelVendorFamily::Claude,
+        reviewer_families: vec![
+            trustkit_core::semantic_review_entities::ModelVendorFamily::Gemini,
+            trustkit_core::semantic_review_entities::ModelVendorFamily::Codex,
+        ],
+        enforce_heterogeneous_vendors: true,
+    };
+    let dispatcher = trustkit_orch::builder_agent_dispatch::MultiModelJuryDispatcher::new(policy)
+        .with_reviewer_commands(vec![
+            (
+                trustkit_core::semantic_review_entities::ModelVendorFamily::Gemini,
+                "sh -c 'echo PASS'".to_string(),
+            ),
+            (
+                trustkit_core::semantic_review_entities::ModelVendorFamily::Codex,
+                "sh -c 'echo PASS'".to_string(),
+            ),
+        ]);
+
+    let report = dispatcher
+        .dispatch_readonly_jury(dir.path(), "diff --git", "# Spec")
+        .expect("heterogeneous jury should dispatch");
+    assert!(report.verdict.is_unanimous_pass());
+    assert_eq!(report.member_evidences.len(), 2);
+    assert!(
+        report
+            .member_evidences
+            .iter()
+            .all(|ev| !ev.blake3_digest.is_empty())
+    );
+}

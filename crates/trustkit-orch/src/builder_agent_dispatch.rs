@@ -232,3 +232,108 @@ fn load_relevant_wiki_notes(
     }
     notes
 }
+
+#[derive(Debug, Clone)]
+pub struct JuryMemberEvidence {
+    pub reviewer_family: trustkit_core::semantic_review_entities::ModelVendorFamily,
+    pub approved: bool,
+    pub blake3_digest: String,
+    pub stdout_tail: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct JuryDispatchReport {
+    pub verdict: trustkit_core::semantic_review_entities::ConsensusJuryVerdict,
+    pub member_evidences: Vec<JuryMemberEvidence>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MultiModelJuryDispatcher {
+    policy: trustkit_core::semantic_review_entities::CrossVendorConsensusPolicy,
+    reviewer_commands: Vec<(
+        trustkit_core::semantic_review_entities::ModelVendorFamily,
+        String,
+    )>,
+}
+
+impl MultiModelJuryDispatcher {
+    pub fn new(policy: trustkit_core::semantic_review_entities::CrossVendorConsensusPolicy) -> Self {
+        Self {
+            policy,
+            reviewer_commands: Vec::new(),
+        }
+    }
+
+    pub fn with_reviewer_commands(
+        mut self,
+        commands: Vec<(
+            trustkit_core::semantic_review_entities::ModelVendorFamily,
+            String,
+        )>,
+    ) -> Self {
+        self.reviewer_commands = commands;
+        self
+    }
+
+    pub fn dispatch_readonly_jury(
+        &self,
+        worktree_path: &Path,
+        _diff_content: &str,
+        _spec_content: &str,
+    ) -> Result<JuryDispatchReport, DomainViolation> {
+        self.policy.validate_heterogeneity().map_err(|reason| {
+            DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "multi_model_jury_dispatcher".to_string(),
+                details: reason,
+            }
+        })?;
+
+        let supervisor = crate::async_supervisor::AsyncExecutionSupervisor::default();
+        let working_dir = worktree_path.to_string_lossy().to_string();
+        let mut member_evidences = Vec::new();
+        let mut approvals = Vec::new();
+
+        for reviewer_family in &self.policy.reviewer_families {
+            let cmd_str = self
+                .reviewer_commands
+                .iter()
+                .find(|(family, _)| family == reviewer_family)
+                .map(|(_, cmd)| cmd.clone())
+                .ok_or_else(|| DomainViolation::InfrastructureBoundaryFault {
+                    subsystem: "multi_model_jury_dispatcher".to_string(),
+                    details: format!(
+                        "No reviewer command configured for vendor family {reviewer_family:?}"
+                    ),
+                })?;
+
+            let req = trustkit_core::ports::SupervisedExecutionRequest {
+                command: "sh".to_string(),
+                args: vec!["-c".to_string(), cmd_str],
+                working_dir: working_dir.clone(),
+                timeout_ms: 60_000,
+            };
+            let outcome = trustkit_core::ports::AsyncExecutionSupervisorPort::execute_supervised(
+                &supervisor,
+                &req,
+            )?;
+            let approved = outcome.exit_code == 0;
+            let high_blocks = usize::from(!approved);
+            approvals.push((reviewer_family.clone(), approved, high_blocks));
+            member_evidences.push(JuryMemberEvidence {
+                reviewer_family: reviewer_family.clone(),
+                approved,
+                blake3_digest: outcome.output_blake3_digest,
+                stdout_tail: outcome.stdout_tail,
+            });
+        }
+
+        let verdict =
+            trustkit_core::semantic_review_entities::ConsensusJuryVerdict::from_member_approvals(
+                &approvals,
+            );
+        Ok(JuryDispatchReport {
+            verdict,
+            member_evidences,
+        })
+    }
+}
