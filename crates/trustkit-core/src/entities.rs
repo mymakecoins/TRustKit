@@ -3,6 +3,7 @@
 // Constitutional Principle VI: Ubiquitous Language & Focused Modular Clean Code (< 250 LOC).
 
 pub use crate::ast_entities::*;
+pub use crate::cross_vendor_consensus_policy::*;
 pub use crate::dual_axis_entities::*;
 pub use crate::dual_axis_scope_creep::*;
 use crate::errors::DomainViolation;
@@ -32,6 +33,7 @@ pub use crate::update_entities::{
     SelfUpdateReport, SelfUpdateRequest, SelfUpdateStatus, UpdateInstallStrategy,
 };
 pub use crate::use_cases::run_autonomous_cycle::{AutonomousCycleOutcome, AutonomousCycleRequest};
+pub use crate::worktree_sandbox_policy::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SddCycle {

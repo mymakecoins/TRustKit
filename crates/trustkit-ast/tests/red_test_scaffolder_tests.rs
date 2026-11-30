@@ -3,7 +3,9 @@
 
 use std::fs;
 use tempfile::tempdir;
-use trustkit_ast::{RedTestScaffolder, ScaffoldingTarget};
+use trustkit_ast::{
+    IncidentFixtureTarget, IncidentRedFixtureScaffolder, RedTestScaffolder, ScaffoldingTarget,
+};
 use trustkit_core::errors::DomainViolation;
 
 #[test]
@@ -72,6 +74,111 @@ fn test_scaffold_rejects_empty_identifiers() {
         res2,
         Err(DomainViolation::AstIntegrityOrInvariantViolation { .. })
     ));
+}
+
+#[test]
+fn test_task_003_red_phase_contract() {
+    let temp = tempdir().expect("tempdir");
+    let payload =
+        r#"{"event":"panic","headers":{"Authorization":"[REDACTED_SECRET]"},"input":{"id":0}}"#;
+    let target = IncidentFixtureTarget {
+        cycle_id: "issue-65-202611301540".to_string(),
+        task_id: "TASK-003".to_string(),
+        target_test_file: "crates/trustkit-ast/tests/incident_regression_tests.rs".to_string(),
+        criteria_summary: "Reproduzir falha de producao usando fixture sanitizada".to_string(),
+        sanitized_payload_json: payload.to_string(),
+        blake3_digest: String::new(),
+        impacted_symbols: vec!["SpecValidator".to_string(), "ApiClient".to_string()],
+    };
+
+    let outcome = IncidentRedFixtureScaffolder::scaffold_with_fixture(temp.path(), &target)
+        .expect("incident red fixture scaffold should succeed");
+
+    assert_eq!(
+        outcome.fixture_relative_path,
+        "tests/fixtures/incidents/issue-65-202611301540.json"
+    );
+    assert!(outcome.fixture_path.exists());
+    assert!(outcome.test_file_path.exists());
+    assert_eq!(outcome.blake3_digest.len(), 64);
+
+    let persisted_fixture = fs::read_to_string(&outcome.fixture_path).expect("read fixture");
+    assert_eq!(persisted_fixture, payload);
+
+    let generated_test = fs::read_to_string(&outcome.test_file_path).expect("read test file");
+    assert!(generated_test.contains("INCIDENT_FIXTURE_PATH"));
+    assert!(generated_test.contains(&outcome.fixture_relative_path));
+    assert!(generated_test.contains(&outcome.blake3_digest));
+    assert!(generated_test.contains("SpecValidator, ApiClient"));
+    assert!(generated_test.contains("TASK RED ASSERTION: TASK-003 not implemented yet"));
+}
+
+#[test]
+fn test_incident_scaffolder_rejects_blake3_mismatch_and_unsafe_cycle_id() {
+    let temp = tempdir().expect("tempdir");
+    let bad_digest_target = IncidentFixtureTarget {
+        cycle_id: "issue-65".to_string(),
+        task_id: "TASK-003".to_string(),
+        target_test_file: "tests/incident_bad_digest.rs".to_string(),
+        criteria_summary: "Reject bad digest".to_string(),
+        sanitized_payload_json: "{\"ok\":false}".to_string(),
+        blake3_digest: "0".repeat(64),
+        impacted_symbols: vec![],
+    };
+    let err = IncidentRedFixtureScaffolder::scaffold_with_fixture(temp.path(), &bad_digest_target)
+        .expect_err("mismatched blake3 digest must be rejected");
+    assert!(matches!(
+        err,
+        DomainViolation::AstIntegrityOrInvariantViolation { invariant_id, .. } if invariant_id == "RN-M7-03"
+    ));
+
+    let unsafe_cycle_target = IncidentFixtureTarget {
+        cycle_id: "../escape".to_string(),
+        ..bad_digest_target
+    };
+    let err_path =
+        IncidentRedFixtureScaffolder::scaffold_with_fixture(temp.path(), &unsafe_cycle_target)
+            .expect_err("path traversal cycle_id must be rejected");
+    assert!(matches!(
+        err_path,
+        DomainViolation::AstIntegrityOrInvariantViolation { invariant_id, .. } if invariant_id == "RN-M7-03"
+    ));
+}
+
+#[test]
+fn test_incident_scaffolder_supports_ts_and_preserves_existing_test_file() {
+    let temp = tempdir().expect("tempdir");
+    fs::write(
+        temp.path().join("package.json"),
+        r#"{"devDependencies":{"vitest":"^2.0.0"}}"#,
+    )
+    .expect("write package.json");
+
+    let target = IncidentFixtureTarget {
+        cycle_id: "inc-ts-1".to_string(),
+        task_id: "TASK-003".to_string(),
+        target_test_file: "tests/incident_ts.test.ts".to_string(),
+        criteria_summary: "TS incident fixture".to_string(),
+        sanitized_payload_json: r#"{"err":"boom"}"#.to_string(),
+        blake3_digest: String::new(),
+        impacted_symbols: vec!["handleRequest".to_string()],
+    };
+
+    let outcome = IncidentRedFixtureScaffolder::scaffold_with_fixture(temp.path(), &target)
+        .expect("ts incident scaffold should succeed");
+    let ts_content = fs::read_to_string(&outcome.test_file_path).expect("read ts test");
+    assert!(ts_content.contains("import { describe, it } from 'vitest';"));
+    assert!(ts_content.contains("tests/fixtures/incidents/inc-ts-1.json"));
+    assert!(ts_content.contains(&outcome.blake3_digest));
+    assert!(ts_content.contains("handleRequest"));
+
+    fs::write(&outcome.test_file_path, "// custom ts test").expect("overwrite manually");
+    let rerun = IncidentRedFixtureScaffolder::scaffold_with_fixture(temp.path(), &target)
+        .expect("rerun should preserve existing test file");
+    assert_eq!(
+        fs::read_to_string(&rerun.test_file_path).expect("read preserved"),
+        "// custom ts test"
+    );
 }
 
 #[test]

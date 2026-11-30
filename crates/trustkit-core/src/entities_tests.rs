@@ -158,3 +158,123 @@ fn test_sdd_cycle_circuit_breaker_transition_on_5_failures() {
         assert!(diagnostic.contains("5th consecutive failure"));
     }
 }
+
+#[test]
+fn test_task_001_red_phase_contract() {
+    // Criterios: "Implementacao de WorktreeSandboxPolicy (RF-M2-01)"
+    let policy = WorktreeSandboxPolicy::default();
+    assert!(policy.enabled);
+    assert_eq!(policy.env_file_name, ".env.trustkit");
+    assert_eq!(policy.runtime_mode, SandboxRuntimeMode::HostProcess);
+
+    let alloc_1 = policy
+        .allocate_for_task("TASK-001", 0)
+        .expect("worker 0 allocation must succeed");
+    let alloc_2 = policy
+        .allocate_for_task("TASK-002", 1)
+        .expect("worker 1 allocation must succeed");
+
+    // Two parallel worktrees in the same wave receive strictly distinct ports and DB namespaces
+    assert_ne!(alloc_1.app_port, alloc_2.app_port);
+    assert_ne!(alloc_1.db_port, alloc_2.db_port);
+    assert_ne!(alloc_1.app_port, alloc_1.db_port);
+    assert_ne!(
+        alloc_1.isolated_db_identifier,
+        alloc_2.isolated_db_identifier
+    );
+    assert_eq!(alloc_1.isolated_db_identifier, "tk_wt_task_001");
+    assert_eq!(alloc_2.isolated_db_identifier, "tk_wt_task_002");
+
+    let env_text = alloc_1.render_env_file();
+    assert!(env_text.contains(&format!("TRUSTKIT_WT_APP_PORT={}", alloc_1.app_port)));
+    assert!(env_text.contains(&format!("TRUSTKIT_WT_DB_PORT={}", alloc_1.db_port)));
+    assert!(env_text.contains("TRUSTKIT_WT_INDEX=0"));
+    assert!(env_text.contains("TRUSTKIT_WT_TASK_ID=TASK-001"));
+    assert!(env_text.contains("TRUSTKIT_WT_DB_NAMESPACE=tk_wt_task_001"));
+    assert!(env_text.contains("TRUSTKIT_WT_RUNTIME=host"));
+}
+
+#[test]
+fn test_worktree_sandbox_policy_validation_and_strategies() {
+    // Reject invalid configurations deterministically
+    assert!(
+        WorktreeSandboxPolicy::new(
+            true,
+            0,
+            5500,
+            10,
+            ".env.trustkit",
+            SandboxRuntimeMode::HostProcess,
+            EphemeralDatabaseStrategy::default(),
+        )
+        .is_err()
+    );
+
+    assert!(
+        WorktreeSandboxPolicy::new(
+            true,
+            4100,
+            4100,
+            10,
+            ".env.trustkit",
+            SandboxRuntimeMode::HostProcess,
+            EphemeralDatabaseStrategy::default(),
+        )
+        .is_err()
+    );
+
+    assert!(
+        WorktreeSandboxPolicy::new(
+            true,
+            4100,
+            5500,
+            0,
+            ".env.trustkit",
+            SandboxRuntimeMode::HostProcess,
+            EphemeralDatabaseStrategy::default(),
+        )
+        .is_err()
+    );
+
+    assert!(
+        WorktreeSandboxPolicy::new(
+            true,
+            4100,
+            5500,
+            10,
+            "../escape.env",
+            SandboxRuntimeMode::HostProcess,
+            EphemeralDatabaseStrategy::default(),
+        )
+        .is_err()
+    );
+
+    // Container runtime and SQLite CoW clone strategy
+    assert_eq!(
+        SandboxRuntimeMode::from_str_case_insensitive("CONTAINER"),
+        Some(SandboxRuntimeMode::Container)
+    );
+    let sqlite_policy = WorktreeSandboxPolicy::new(
+        true,
+        4200,
+        5600,
+        5,
+        ".env.trustkit",
+        SandboxRuntimeMode::Container,
+        EphemeralDatabaseStrategy::SqliteCowClone {
+            template_db_path: ".trustkit/state.db".to_string(),
+        },
+    )
+    .expect("valid sqlite cow policy");
+    let alloc = sqlite_policy
+        .allocate_for_task("TASK-003", 2)
+        .expect("allocation succeeds");
+    assert_eq!(alloc.app_port, 4210);
+    assert_eq!(alloc.db_port, 5610);
+    assert_eq!(
+        alloc.isolated_db_identifier,
+        ".trustkit/sandbox/task_003/ephemeral.db"
+    );
+    assert_eq!(alloc.runtime_mode, SandboxRuntimeMode::Container);
+    assert!(sqlite_policy.allocate_for_task("   ", 0).is_err());
+}

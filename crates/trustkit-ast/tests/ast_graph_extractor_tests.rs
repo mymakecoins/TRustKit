@@ -5,7 +5,7 @@
 // Constitutional Principle IV: Zero Panic.
 
 use std::time::Instant;
-use trustkit_ast::AstGraphExtractor;
+use trustkit_ast::{AstGraphExtractor, StacktraceAstGraphMapper};
 use trustkit_core::entities::{
     EdgeConfidence, EdgeRelationKind, GraphNodeKind, ModuleDepthClassification, SeamKind,
 };
@@ -352,4 +352,102 @@ fn test_extract_and_classify_real_seam_vs_hypothetical_seam_rust_and_ts() {
         == ModuleDepthClassification::ShallowPassThrough
         || d.classification == ModuleDepthClassification::Balanced
         || d.classification == ModuleDepthClassification::Deep));
+}
+
+#[test]
+fn test_task_002_red_phase_contract() {
+    let mapper = StacktraceAstGraphMapper::new();
+    let files = vec![
+        (
+            "crates/trustkit-core/src/spec_validator.rs".to_string(),
+            r#"
+                use crate::ports::SpecValidatorPort;
+                pub struct SpecValidator;
+                impl SpecValidator {
+                    pub fn validate_now(&self) -> bool { true }
+                }
+            "#
+            .to_string(),
+        ),
+        (
+            "crates/frontend/src/api_client.ts".to_string(),
+            r#"
+                import { Config } from './config';
+                export class ApiClient {
+                    fetchData(): void {}
+                }
+            "#
+            .to_string(),
+        ),
+    ];
+
+    let stacktrace = r#"
+thread 'main' panicked at crates/trustkit-core/src/spec_validator.rs:5:21:
+explicit panic
+stack backtrace:
+   0: trustkit_core::spec_validator::SpecValidator::validate_now
+             at ./crates/trustkit-core/src/spec_validator.rs:6:25
+    at ApiClient.fetchData (crates/frontend/src/api_client.ts:4:21)
+"#;
+
+    let mapped = mapper.map_with_extractor(stacktrace, &files);
+
+    assert_eq!(mapped.frames.len(), 3);
+    assert_eq!(
+        mapped.frames[0].file_path,
+        "crates/trustkit-core/src/spec_validator.rs"
+    );
+    assert_eq!(mapped.frames[0].line, 5);
+    assert_eq!(mapped.frames[0].column, 21);
+    assert_eq!(mapped.frames[0].architectural_layer, "CORE");
+
+    assert_eq!(
+        mapped.frames[1].symbol,
+        "trustkit_core::spec_validator::SpecValidator::validate_now"
+    );
+    assert_eq!(mapped.frames[1].line, 6);
+    assert_eq!(mapped.frames[1].column, 25);
+
+    assert_eq!(
+        mapped.frames[2].file_path,
+        "crates/frontend/src/api_client.ts"
+    );
+    assert_eq!(mapped.frames[2].symbol, "ApiClient.fetchData");
+    assert_eq!(mapped.frames[2].line, 4);
+    assert_eq!(mapped.frames[2].column, 21);
+
+    assert!(mapped.matched_nodes.iter().any(|n| n.node_id
+        == "crates/trustkit-core/src/spec_validator.rs"
+        && n.kind == GraphNodeKind::CodeFile));
+    assert!(
+        mapped
+            .matched_nodes
+            .iter()
+            .any(|n| n.label == "SpecValidator" && n.kind == GraphNodeKind::PublicSymbol)
+    );
+    assert!(
+        mapped
+            .matched_nodes
+            .iter()
+            .any(|n| n.label == "ApiClient" && n.kind == GraphNodeKind::PublicSymbol)
+    );
+    assert!(
+        mapped
+            .related_edges
+            .iter()
+            .any(|e| e.relation == EdgeRelationKind::Imports
+                && e.target_id.contains("SpecValidatorPort"))
+    );
+    assert!(mapped.impacted_layers.contains(&"CORE".to_string()));
+    assert!(mapped.impacted_layers.contains(&"CODE".to_string()));
+
+    let json = mapped.to_json();
+    assert!(!json.contains("null"));
+    assert!(json.contains("\"SpecValidator\""));
+
+    let empty = mapper.map_with_extractor("no stacktrace frames here", &files);
+    assert!(empty.frames.is_empty());
+    assert!(empty.matched_nodes.is_empty());
+    assert!(empty.related_edges.is_empty());
+    assert!(empty.impacted_layers.is_empty());
 }

@@ -3,6 +3,10 @@
 // Constitutional Principle II: Absolute Prohibition of NULL & Special Cases.
 // Constitutional Principle VI: Ubiquitous Language & Focused Modular Clean Code (< 250 LOC).
 
+pub use crate::cross_vendor_consensus_policy::{
+    CrossVendorConsensusOutcome, CrossVendorConsensusPolicy, VendorReviewVote,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CodeReviewEffortLevel {
     Low,

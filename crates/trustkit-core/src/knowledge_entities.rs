@@ -5,6 +5,7 @@
 
 use crate::errors::DomainViolation;
 pub use crate::glossary_entities::*;
+pub use crate::verification_playbook_entities::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnowledgeDocument {

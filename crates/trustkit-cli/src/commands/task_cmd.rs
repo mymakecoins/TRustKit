@@ -152,6 +152,9 @@ pub fn execute_with_db(
         TaskSubcommand::Complete(complete_args) => {
             execute_complete_with_db(complete_args, json_mode, db_path)
         }
+        TaskSubcommand::Simplify(simplify_args) => {
+            super::task_simplify_cmd::execute_simplify_with_db(simplify_args, json_mode, db_path)
+        }
     }
 }
 

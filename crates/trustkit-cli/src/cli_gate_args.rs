@@ -27,6 +27,11 @@ pub enum TaskSubcommand {
         about = "Complete atomic task after TDD verification"
     )]
     Complete(TaskCompleteArgs),
+    #[command(
+        name = "simplify",
+        about = "Audit task or target files for unslop, duplication, and shallow module depth"
+    )]
+    Simplify(TaskSimplifyArgs),
 }
 
 #[derive(Args, Debug, PartialEq, Eq, Clone)]
@@ -107,6 +112,18 @@ pub struct TaskCompleteArgs {
         help = "Optional multi-angle code review effort level before completion"
     )]
     pub code_review: Option<CodeReviewEffortArg>,
+
+    #[arg(long, help = "Emit null-free JSON output")]
+    pub json: bool,
+}
+
+#[derive(Args, Debug, PartialEq, Eq, Clone, Default)]
+pub struct TaskSimplifyArgs {
+    #[arg(help = "Atomic task identifier (e.g. TASK-001)")]
+    pub task_id: String,
+
+    #[arg(long, help = "Optional path to source file or directory to audit")]
+    pub path: Option<String>,
 
     #[arg(long, help = "Emit null-free JSON output")]
     pub json: bool,

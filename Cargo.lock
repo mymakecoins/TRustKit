@@ -793,6 +793,7 @@ dependencies = [
 name = "trustkit-ast"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "petgraph",
  "tempfile",
  "tree-sitter",

@@ -2,6 +2,7 @@
 // Constitutional Principle I & IV: Zero LLM calls, zero heavy regex, zero panic.
 // Constitutional Principle VI: Focused Modular Clean Code (< 250 LOC).
 
+use trustkit_core::graph_entities::{EdgeConfidence, EdgeRelationKind, StructuralEdge};
 use trustkit_core::knowledge_entities::{KnowledgeDocument, WikiLink};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,20 +42,13 @@ pub fn extract_frontmatter_and_body(raw_md: &str) -> ExtractedMarkdownNote {
                 let key_norm = key.trim().to_ascii_lowercase();
                 let val_norm = raw_val.trim();
                 match key_norm.as_str() {
-                    "title" => {
-                        title = unquote(val_norm);
-                    }
-                    "updated_at" | "updated" | "date" => {
-                        updated_at = unquote(val_norm);
-                    }
+                    "title" => title = unquote(val_norm),
+                    "updated_at" | "updated" | "date" => updated_at = unquote(val_norm),
+                    "tags" if val_norm.is_empty() => in_tags_list = true,
                     "tags" => {
-                        if val_norm.is_empty() {
-                            in_tags_list = true;
-                        } else {
-                            for tag in parse_inline_tags(val_norm) {
-                                if !tags.contains(&tag) {
-                                    tags.push(tag);
-                                }
+                        for tag in parse_inline_tags(val_norm) {
+                            if !tags.contains(&tag) {
+                                tags.push(tag);
                             }
                         }
                     }
@@ -98,12 +92,11 @@ pub fn extract_wikilinks(source_slug: &str, body: &str) -> Vec<WikiLink> {
             }
             continue;
         }
-        if trimmed_start.starts_with("```") {
-            active_fence = Some("```");
-            continue;
-        }
-        if trimmed_start.starts_with("~~~") {
-            active_fence = Some("~~~");
+        if let Some(fence) = ["```", "~~~"]
+            .into_iter()
+            .find(|f| trimmed_start.starts_with(f))
+        {
+            active_fence = Some(fence);
             continue;
         }
 
@@ -136,6 +129,32 @@ pub fn render_markdown_with_frontmatter(
 
 pub fn render_document_markdown(doc: &KnowledgeDocument) -> String {
     render_markdown_with_frontmatter(&doc.title, &doc.tags, &doc.updated_at, &doc.body_markdown)
+}
+
+pub fn is_verification_playbook_note(source_slug: &str, tags: &[String]) -> bool {
+    let clean_slug = normalize_slug(source_slug);
+    clean_slug.starts_with("verification/")
+        || (tags.iter().any(|t| t.eq_ignore_ascii_case("verification"))
+            && tags.iter().any(|t| t.eq_ignore_ascii_case("playbook")))
+}
+
+pub fn extract_playbook_verification_edges(source_slug: &str, raw_md: &str) -> Vec<StructuralEdge> {
+    let note = extract_frontmatter_and_body(raw_md);
+    if !is_verification_playbook_note(source_slug, &note.tags) {
+        return Vec::new();
+    }
+    extract_wikilinks(source_slug, &note.body)
+        .into_iter()
+        .map(|link| {
+            StructuralEdge::new(
+                link.source_slug,
+                link.target_slug,
+                EdgeRelationKind::WikiLinksTo,
+                EdgeConfidence::Extracted,
+                source_slug,
+            )
+        })
+        .collect()
 }
 
 fn split_frontmatter_block(input: &str) -> Option<(&str, &str)> {
