@@ -70,6 +70,7 @@ impl Cli {
                 TaskSubcommand::Test(args) => args.json,
                 TaskSubcommand::Review(args) => args.json,
                 TaskSubcommand::Complete(args) => args.json,
+                TaskSubcommand::Simplify(args) => args.json,
             },
             Command::Doctor(args) => args.json,
             Command::Done(args) => args.json,
