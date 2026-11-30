@@ -44,8 +44,7 @@ fn test_redact_secrets() {
 
 #[test]
 fn test_sanitize_terminal_buffer_pipeline() {
-    let raw =
-        "\x1b[32m\u{2714}\x1b[0m Done \u{1F680}\nghp_1234567890abcdef1234567890\nCo-Authored-By: AI\nAll good.\n";
+    let raw = "\x1b[32m\u{2714}\x1b[0m Done \u{1F680}\nghp_1234567890abcdef1234567890\nCo-Authored-By: AI\nAll good.\n";
     let sanitized = TerminalOutputSanitizer::sanitize(raw);
     assert!(!sanitized.contains('\u{1F680}'));
     assert!(!sanitized.contains('\u{2714}'));
