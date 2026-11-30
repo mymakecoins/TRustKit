@@ -97,6 +97,13 @@ pub struct TaskReviewArgs {
     #[arg(long, value_enum, default_value_t = CodeReviewEffortArg::Medium, help = "Review effort level (low, medium, high, max)")]
     pub effort: CodeReviewEffortArg,
 
+    #[arg(
+        long,
+        value_delimiter = ',',
+        help = "Comma-separated heterogeneous reviewer agents (e.g. gemini,codex)"
+    )]
+    pub reviewer_agents: Vec<String>,
+
     #[arg(long, help = "Emit null-free JSON output")]
     pub json: bool,
 }
@@ -167,6 +174,13 @@ pub struct GauntletRunArgs {
         help = "Explicitly skip specialized AppSec diff review without prompting"
     )]
     pub skip_security_review: bool,
+
+    #[arg(
+        long,
+        value_delimiter = ',',
+        help = "Comma-separated heterogeneous reviewer agents (e.g. gemini,codex)"
+    )]
+    pub reviewer_agents: Vec<String>,
 
     #[arg(long, help = "Emit null-free JSON output")]
     pub json: bool,

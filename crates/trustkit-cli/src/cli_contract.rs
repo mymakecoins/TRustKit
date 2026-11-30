@@ -420,8 +420,64 @@ pub struct AutoArgs {
     )]
     pub agent_cmd: String,
 
+    #[arg(
+        long,
+        value_delimiter = ',',
+        help = "Comma-separated heterogeneous reviewer agents (e.g. gemini,codex)"
+    )]
+    pub reviewer_agents: Vec<String>,
+
     #[arg(long, help = "Emit null-free JSON output")]
     pub json: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ConsensusTomlConfig {
+    pub reviewer_agents: Vec<String>,
+    pub enforce_heterogeneous_vendors: bool,
+}
+
+impl ConsensusTomlConfig {
+    pub fn from_toml_str(toml_content: &str) -> Self {
+        let mut config = Self::default();
+        let mut in_consensus_section = false;
+
+        for raw_line in toml_content.lines() {
+            let line = raw_line.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            if line.starts_with('[') && line.ends_with(']') {
+                in_consensus_section = line == "[governance.consensus]";
+                continue;
+            }
+            if !in_consensus_section {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let value = value.trim();
+            match key {
+                "reviewer_agents" => {
+                    let inner = value.trim_start_matches('[').trim_end_matches(']');
+                    config.reviewer_agents = inner
+                        .split(',')
+                        .map(|item| item.trim().trim_matches('"').trim_matches('\'').trim())
+                        .filter(|item| !item.is_empty())
+                        .map(ToString::to_string)
+                        .collect();
+                }
+                "enforce_heterogeneous_vendors" => {
+                    config.enforce_heterogeneous_vendors = value == "true";
+                }
+                _ => {}
+            }
+        }
+
+        config
+    }
 }
 
 impl AutoArgs {

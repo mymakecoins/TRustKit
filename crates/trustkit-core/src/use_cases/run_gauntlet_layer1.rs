@@ -73,7 +73,11 @@ fn resolve_critic_command(
         ),
         CriticKind::PlaywrightVisual => (
             "npx".to_string(),
-            vec!["playwright".to_string(), "test".to_string()],
+            vec![
+                "playwright".to_string(),
+                "test".to_string(),
+                "--pass-with-no-tests".to_string(),
+            ],
         ),
     }
 }

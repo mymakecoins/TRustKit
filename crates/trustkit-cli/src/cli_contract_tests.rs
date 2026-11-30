@@ -377,6 +377,61 @@ fn test_parse_milestone_singular_alias() {
 }
 
 #[test]
+fn test_parse_reviewer_agents_flag_on_task_review_gauntlet_and_auto() {
+    let review_cli = Cli::try_parse_from([
+        "trustkit",
+        "task",
+        "review",
+        "TASK-001",
+        "--reviewer-agents",
+        "gemini,codex",
+        "--json",
+    ])
+    .expect("parse task review with --reviewer-agents");
+    match review_cli.command {
+        Command::Task(TaskArgs {
+            action: TaskSubcommand::Review(args),
+        }) => {
+            assert_eq!(args.reviewer_agents, vec!["gemini", "codex"]);
+        }
+        _ => panic!("Expected task review"),
+    }
+
+    let gauntlet_cli = Cli::try_parse_from([
+        "trustkit",
+        "gauntlet",
+        "run",
+        "--reviewer-agents",
+        "gemini,codex",
+        "--json",
+    ])
+    .expect("parse gauntlet run with --reviewer-agents");
+    match gauntlet_cli.command {
+        Command::Gauntlet(GauntletArgs {
+            action: GauntletSubcommand::Run(args),
+        }) => {
+            assert_eq!(args.reviewer_agents, vec!["gemini", "codex"]);
+        }
+        _ => panic!("Expected gauntlet run"),
+    }
+
+    let auto_cli = Cli::try_parse_from([
+        "trustkit",
+        "auto",
+        "--reviewer-agents",
+        "gemini,codex",
+        "--json",
+    ])
+    .expect("parse auto with --reviewer-agents");
+    match auto_cli.command {
+        Command::Auto(args) => {
+            assert_eq!(args.reviewer_agents, vec!["gemini", "codex"]);
+        }
+        _ => panic!("Expected auto"),
+    }
+}
+
+#[test]
 fn test_task_003_red_phase_contract() {
     // Criterios: "Implementacao de CliTaskSimplifyCommand (RF-M3-03)"
     let args = [
@@ -417,6 +472,18 @@ fn test_task_003_red_phase_contract() {
         }
         _ => panic!("Expected task simplify command"),
     }
+}
+
+#[test]
+fn test_parse_governance_consensus_from_trustkit_toml() {
+    let toml_content = r#"
+[governance.consensus]
+reviewer_agents = ["gemini", "codex"]
+enforce_heterogeneous_vendors = true
+"#;
+    let parsed = ConsensusTomlConfig::from_toml_str(toml_content);
+    assert_eq!(parsed.reviewer_agents, vec!["gemini", "codex"]);
+    assert!(parsed.enforce_heterogeneous_vendors);
 }
 
 #[test]
