@@ -226,57 +226,19 @@ pub fn execute_review_with_db(
     Ok(DomainOutcome::Success)
 }
 
-fn resolve_task_test_args(
-    repo: &SqliteWalRepositoryAdapter,
-    cycle_id: &str,
-    task_id: &str,
-) -> Vec<String> {
-    if let Ok(Some(task)) = repo.find_atomic_task(cycle_id, task_id)
-        && !task.target_test_file.is_empty()
-    {
-        let path = Path::new(&task.target_test_file);
-        let pkg = if task.target_test_file.starts_with("crates/") {
-            path.iter().nth(1).and_then(|s| s.to_str())
-        } else {
-            None
-        };
-
-        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            let mut args = vec!["test".to_string()];
-            if let Some(p) = pkg {
-                args.push("-p".to_string());
-                args.push(p.to_string());
-            }
-            if task.target_test_file.contains("/tests/")
-                || task.target_test_file.starts_with("tests/")
-            {
-                args.push("--test".to_string());
-                args.push(stem.to_string());
-            } else if task.target_test_file.contains("/src/")
-                || task.target_test_file.starts_with("src/")
-            {
-                args.push("--lib".to_string());
-                let filter = stem
-                    .trim_end_matches("_tests")
-                    .trim_end_matches("_test")
-                    .replace('-', "_");
-                args.push(if filter.is_empty() {
-                    stem.replace('-', "_")
-                } else {
-                    filter
-                });
-            } else {
-                args.push("--".to_string());
-                args.push(stem.replace('-', "_"));
-            }
-            return args;
-        }
+fn resolve_task_working_dir(db_path: &Path, task_id: &str) -> std::path::PathBuf {
+    let trustkit_dir = db_path.parent().unwrap_or_else(|| Path::new("."));
+    let repo_root = if trustkit_dir.file_name().and_then(|n| n.to_str()) == Some(".trustkit") {
+        trustkit_dir.parent().unwrap_or_else(|| Path::new("."))
+    } else {
+        trustkit_dir
+    };
+    let worktree_dir = repo_root.join(".trustkit").join("worktrees").join(task_id);
+    if worktree_dir.is_dir() {
+        worktree_dir
+    } else {
+        repo_root.to_path_buf()
     }
-    vec![
-        "test".to_string(),
-        "--".to_string(),
-        task_id.to_lowercase().replace('-', "_"),
-    ]
 }
 
 pub fn execute_test_with_db(
@@ -314,15 +276,32 @@ pub fn execute_test_with_deps(
     };
 
     let phase = TddPhase::from(args.phase);
-    let working_dir = active_cycle.spec_dir.clone();
+    let working_dir_path = resolve_task_working_dir(db_path, &args.task_id);
+    let working_dir = working_dir_path.to_string_lossy().to_string();
     let now_iso = current_timestamp_iso();
-    let test_args = resolve_task_test_args(&repo, &active_cycle.cycle_id, &args.task_id);
+    let target_test_file = repo
+        .find_atomic_task(&active_cycle.cycle_id, &args.task_id)
+        .ok()
+        .flatten()
+        .map(|t| t.target_test_file)
+        .unwrap_or_default();
+    let (test_command, test_args) =
+        trustkit_orch::AutonomousWaveOrchestrator::resolve_test_invocation(
+            &working_dir_path,
+            &target_test_file,
+            &args.task_id,
+        );
+    trustkit_orch::AutonomousWaveOrchestrator::validate_test_runner_compatibility(
+        &args.task_id,
+        &test_command,
+        &target_test_file,
+    )?;
 
     let request = RecordTddPhaseRequest {
         cycle_id: active_cycle.cycle_id.clone(),
         task_id: args.task_id.clone(),
         phase,
-        test_command: "cargo".to_string(),
+        test_command,
         test_args,
         working_dir,
         timeout_ms: 60_000,

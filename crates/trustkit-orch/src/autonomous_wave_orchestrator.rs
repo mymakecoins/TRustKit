@@ -198,7 +198,7 @@ impl AutonomousWaveOrchestrator {
         Some(fp)
     }
 
-    fn resolve_test_invocation(
+    pub fn resolve_test_invocation(
         worktree_root: &Path,
         target_test_file: &str,
         task_id: &str,

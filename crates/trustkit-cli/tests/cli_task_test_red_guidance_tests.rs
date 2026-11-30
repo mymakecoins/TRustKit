@@ -129,3 +129,82 @@ fn test_task_test_red_phase_passing_suite_emits_remediation_guidance() {
         other => panic!("Expected TddLifecycleViolation, got: {other:?}"),
     }
 }
+
+struct CapturingFailingSupervisor {
+    captured: std::sync::Mutex<Option<(String, Vec<String>, String)>>,
+}
+
+impl CapturingFailingSupervisor {
+    fn new() -> Self {
+        Self {
+            captured: std::sync::Mutex::new(None),
+        }
+    }
+}
+
+impl AsyncExecutionSupervisorPort for CapturingFailingSupervisor {
+    fn execute_supervised(
+        &self,
+        request: &SupervisedExecutionRequest,
+    ) -> Result<SupervisedExecutionOutcome, DomainViolation> {
+        *self.captured.lock().unwrap() = Some((
+            request.command.clone(),
+            request.args.clone(),
+            request.working_dir.clone(),
+        ));
+        Ok(SupervisedExecutionOutcome {
+            exit_code: 1,
+            stdout_tail: "AssertionError: RED".to_string(),
+            stderr_tail: String::new(),
+            duration_ms: 5,
+            output_blake3_digest: "red_digest".to_string(),
+        })
+    }
+}
+
+#[test]
+fn test_task_test_uses_worktree_dir_and_node_runner_for_ts_repo() {
+    let dir = tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("package.json"),
+        r#"{"name":"obrasmart-agent","scripts":{"test":"node --test tests/*.test.ts"}}"#,
+    )
+    .expect("write package.json");
+    let worktree_dir = dir
+        .path()
+        .join(".trustkit")
+        .join("worktrees")
+        .join("TASK-001");
+    std::fs::create_dir_all(&worktree_dir).expect("create worktree dir");
+    std::fs::write(
+        worktree_dir.join("package.json"),
+        r#"{"name":"obrasmart-agent","scripts":{"test":"node --test tests/*.test.ts"}}"#,
+    )
+    .expect("write worktree package.json");
+
+    let target_test_file = "tests/issue_8_contracts.test.ts";
+    let (db_path, _) = setup_cycle_with_task(dir.path(), "TASK-001", target_test_file);
+
+    let args = TaskTestArgs {
+        task_id: "TASK-001".to_string(),
+        phase: TddPhaseArg::Red,
+        json: true,
+    };
+
+    let supervisor = CapturingFailingSupervisor::new();
+    let result = task_cmd::execute_test_with_deps(&args, true, &db_path, &supervisor);
+    assert!(result.is_ok(), "RED phase should succeed: {result:?}");
+
+    let (cmd, test_args, working_dir) = supervisor
+        .captured
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("supervisor must be invoked");
+    assert_eq!(cmd, "node");
+    assert_eq!(
+        test_args,
+        vec!["--test".to_string(), target_test_file.to_string()]
+    );
+    assert_eq!(std::path::Path::new(&working_dir), worktree_dir.as_path());
+}
