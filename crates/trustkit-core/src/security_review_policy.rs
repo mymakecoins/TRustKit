@@ -4,6 +4,7 @@
 // Constitutional Principle IV: Resilient Error Handling & Zero-Panic Policy.
 // Constitutional Principle VI: Focused Modular Clean Code (< 250 LOC).
 
+use crate::blast_radius_entities::BlastRadiusTier;
 use crate::entities::{
     CliSecurityReviewFlag, SecurityReviewDecision, SecurityReviewMode, SecuritySkipReason,
 };
@@ -140,4 +141,19 @@ pub fn resolve_security_review_decision(
             }
         },
     }
+}
+
+pub fn resolve_security_review_decision_with_blast_radius(
+    cli_flag: CliSecurityReviewFlag,
+    policy: &SecurityReviewPolicyConfig,
+    blast_radius_tier: BlastRadiusTier,
+    is_interactive_tty: bool,
+    is_json_mode: bool,
+) -> SecurityReviewDecision {
+    if matches!(cli_flag, CliSecurityReviewFlag::Unspecified)
+        && blast_radius_tier.requires_mandatory_security_review()
+    {
+        return SecurityReviewDecision::Execute;
+    }
+    resolve_security_review_decision(cli_flag, policy, is_interactive_tty, is_json_mode)
 }

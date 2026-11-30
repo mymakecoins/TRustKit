@@ -25,14 +25,19 @@ pub mod wave_board_lifecycle_shutdown;
 pub mod wave_board_port_allocator;
 pub mod wave_board_server_sse;
 pub mod wave_board_snapshot_builder;
+pub mod worktree_merge_dirty_guard;
 pub mod worktree_provider;
+pub mod worktree_provision_notification;
 
 pub use async_supervisor::AsyncExecutionSupervisor;
 pub use autonomous_wave_orchestrator::{
     AutonomousWaveOrchestrator, DefaultSemanticCodeReviewer, MultiWaveDependencies,
     MultiWaveExecutionOutcome, MultiWaveExecutionRequest, TaskExecutionSummary,
 };
-pub use builder_agent_dispatch::{EphemeralTaskBriefGuard, compile_worktree_task_brief};
+pub use builder_agent_dispatch::{
+    EphemeralTaskBriefGuard, JuryDispatchReport, JuryDispatchRequest, JuryMemberSpec,
+    MultiModelJuryDispatcher, compile_worktree_task_brief, parse_juror_vote_output,
+};
 pub use builder_agent_dispatcher::BuilderAgentDispatcher;
 pub use certification_reporter::CycleCertificationReporter;
 pub use mcp_server::McpServer;
@@ -47,4 +52,6 @@ pub use tool_cache_batch_executor::{
     AstWaveAnalysisCache, PlannedCommandBatch, TaskCommandSpec, WaveBatchCommandPlanner,
 };
 pub use visual_evidence_guard::VisualEvidenceGuard;
+pub use worktree_merge_dirty_guard::{SandboxTeardownAndMergeGuard, SandboxTeardownReport};
 pub use worktree_provider::WorktreeIsolationProvider;
+pub use worktree_provision_notification::{StatefulWorktreeProvider, StatefulWorktreeProvision};

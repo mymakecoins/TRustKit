@@ -5,6 +5,8 @@
 // Constitutional Principle VI: Focused Modular Clean Code (< 250 LOC).
 // Constitutional Principle VII: Zero Emojis and Zero AI Trailers.
 
+use std::collections::HashMap;
+use tree_sitter::{Node, Parser};
 use trustkit_core::entities::{
     AxisReviewResult, DualAxisFinding, DualAxisFindingKind, FowlerCodeSmell, GateVerdict,
     ReviewAxis, StandardsFindingKind,
@@ -138,5 +140,114 @@ impl FowlerSmellsLexicalEvaluator {
             verdict,
             findings,
         }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct AstUnslopAndDeduplicationAuditor;
+
+impl AstUnslopAndDeduplicationAuditor {
+    pub const fn new() -> Self {
+        Self
+    }
+
+    pub fn scan_rust_source(&self, file_path: &str, source_code: &str) -> Vec<CodeSmellCandidate> {
+        let mut parser = Parser::new();
+        if parser
+            .set_language(&tree_sitter_rust::LANGUAGE.into())
+            .is_err()
+        {
+            return Vec::new();
+        }
+        let Some(tree) = parser.parse(source_code, None) else {
+            return Vec::new();
+        };
+
+        let mut candidates = Vec::new();
+        let mut seen_bodies: HashMap<String, (String, u32)> = HashMap::new();
+        Self::walk_node(
+            &tree.root_node(),
+            file_path,
+            source_code.as_bytes(),
+            &mut seen_bodies,
+            &mut candidates,
+        );
+        candidates
+    }
+
+    pub fn audit_sources(
+        &self,
+        rules: &[RepositoryStandardRule],
+        sources: &[(&str, &str)],
+    ) -> AxisReviewResult {
+        let mut candidates = Vec::new();
+        for (file_path, source_code) in sources {
+            candidates.extend(self.scan_rust_source(file_path, source_code));
+        }
+        FowlerSmellsLexicalEvaluator::new().evaluate(rules, &candidates)
+    }
+
+    fn walk_node(
+        node: &Node,
+        file_path: &str,
+        bytes: &[u8],
+        seen_bodies: &mut HashMap<String, (String, u32)>,
+        candidates: &mut Vec<CodeSmellCandidate>,
+    ) {
+        match node.kind() {
+            "function_item" => {
+                let fn_name = node
+                    .child_by_field_name("name")
+                    .and_then(|n| n.utf8_text(bytes).ok())
+                    .unwrap_or("anonymous");
+                let line = node.start_position().row as u32 + 1;
+                if let Some(body) = node.child_by_field_name("body")
+                    && let Ok(body_text) = body.utf8_text(bytes)
+                {
+                    let normalized = Self::normalize_ws(body_text);
+                    if normalized.len() >= 20 {
+                        if let Some((orig_name, orig_line)) = seen_bodies.get(&normalized) {
+                            let reason = format!(
+                                "Duplicated body matching '{orig_name}' at line {orig_line}"
+                            );
+                            candidates.push(CodeSmellCandidate::new(
+                                FowlerCodeSmell::DuplicatedCode,
+                                file_path,
+                                line,
+                                &format!("fn {fn_name}"),
+                                &reason,
+                            ));
+                        } else {
+                            seen_bodies.insert(normalized, (fn_name.to_string(), line));
+                        }
+                    }
+                }
+            }
+            "macro_invocation" => {
+                if let Ok(text) = node.utf8_text(bytes) {
+                    let trimmed = text.trim();
+                    if trimmed.starts_with("todo!") || trimmed.starts_with("unimplemented!") {
+                        let line = node.start_position().row as u32 + 1;
+                        candidates.push(CodeSmellCandidate::new(
+                            FowlerCodeSmell::SpeculativeGenerality,
+                            file_path,
+                            line,
+                            trimmed,
+                            "Unslop: unfinished stub macro detected in source",
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            Self::walk_node(&child, file_path, bytes, seen_bodies, candidates);
+        }
+    }
+
+    fn normalize_ws(input: &str) -> String {
+        input.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 }

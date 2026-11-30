@@ -5,7 +5,9 @@
 
 pub mod ast_entities;
 pub mod auto_progress_entities;
+pub mod blast_radius_entities;
 pub mod certification_merge_pr_use_case;
+pub mod cross_vendor_consensus_policy;
 pub mod dual_axis_entities;
 pub mod dual_axis_scope_creep;
 pub mod entities;
@@ -37,3 +39,5 @@ pub mod terminal_multiplexer_entities;
 pub mod tool_caching_policy;
 pub mod update_entities;
 pub mod use_cases;
+pub mod verification_playbook_entities;
+pub mod worktree_sandbox_policy;

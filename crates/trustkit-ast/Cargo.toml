@@ -7,6 +7,7 @@ description = "AST inspection and dependency DAG scaffolding for TRustKit"
 
 [dependencies]
 trustkit-core = { path = "../trustkit-core" }
+blake3 = "1.5"
 petgraph = "0.7"
 tree-sitter = "0.27.1"
 tree-sitter-rust = "0.24.2"
