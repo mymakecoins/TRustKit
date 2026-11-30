@@ -198,3 +198,290 @@ fn is_typescript_or_js(path: &str) -> bool {
 fn is_markdown(path: &str) -> bool {
     path.ends_with(".md")
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StacktraceFrame {
+    pub file_path: String,
+    pub line: u32,
+    pub column: u32,
+    pub symbol: String,
+    pub architectural_layer: String,
+}
+
+impl StacktraceFrame {
+    pub fn to_json(&self) -> String {
+        format!(
+            "{{\"file_path\":\"{}\",\"line\":{},\"column\":{},\"symbol\":\"{}\",\"architectural_layer\":\"{}\"}}",
+            escape_json(&self.file_path),
+            self.line,
+            self.column,
+            escape_json(&self.symbol),
+            escape_json(&self.architectural_layer)
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MappedStacktraceGraph {
+    pub frames: Vec<StacktraceFrame>,
+    pub matched_nodes: Vec<StructuralNode>,
+    pub related_edges: Vec<StructuralEdge>,
+    pub impacted_layers: Vec<String>,
+}
+
+impl MappedStacktraceGraph {
+    pub fn to_json(&self) -> String {
+        let frames_json: Vec<String> = self.frames.iter().map(StacktraceFrame::to_json).collect();
+        let nodes_json: Vec<String> = self
+            .matched_nodes
+            .iter()
+            .map(StructuralNode::to_json)
+            .collect();
+        let edges_json: Vec<String> = self
+            .related_edges
+            .iter()
+            .map(StructuralEdge::to_json)
+            .collect();
+        let layers_json: Vec<String> = self
+            .impacted_layers
+            .iter()
+            .map(|l| format!("\"{}\"", escape_json(l)))
+            .collect();
+        format!(
+            "{{\"frames\":[{}],\"matched_nodes\":[{}],\"related_edges\":[{}],\"impacted_layers\":[{}]}}",
+            frames_json.join(","),
+            nodes_json.join(","),
+            edges_json.join(","),
+            layers_json.join(",")
+        )
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StacktraceAstGraphMapper;
+
+impl StacktraceAstGraphMapper {
+    pub const fn new() -> Self {
+        Self
+    }
+
+    pub fn parse_frames(&self, stacktrace: &str) -> Vec<StacktraceFrame> {
+        let mut frames = Vec::new();
+        let mut pending_symbol = String::new();
+
+        for raw_line in stacktrace.lines() {
+            let trimmed = raw_line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(sym) = parse_rust_backtrace_symbol_line(trimmed) {
+                pending_symbol = sym;
+                continue;
+            }
+            if let Some(mut frame) =
+                parse_v8_frame(trimmed).or_else(|| parse_generic_frame(trimmed))
+            {
+                if frame.symbol.is_empty() && !pending_symbol.is_empty() {
+                    frame.symbol = std::mem::take(&mut pending_symbol);
+                } else {
+                    pending_symbol.clear();
+                }
+                frames.push(frame);
+            }
+        }
+
+        frames
+    }
+
+    pub fn map_to_graph(
+        &self,
+        stacktrace: &str,
+        nodes: &[StructuralNode],
+        edges: &[StructuralEdge],
+    ) -> MappedStacktraceGraph {
+        let mut frames = self.parse_frames(stacktrace);
+        let mut matched_nodes: Vec<StructuralNode> = Vec::new();
+        let mut impacted_layers: Vec<String> = Vec::new();
+
+        for frame in &mut frames {
+            for node in nodes {
+                if !paths_match(&frame.file_path, &node.source_file) {
+                    continue;
+                }
+                if node.kind == GraphNodeKind::CodeFile {
+                    frame.architectural_layer = node.architectural_layer.clone();
+                    push_unique_node(&mut matched_nodes, node);
+                } else if node.kind == GraphNodeKind::PublicSymbol
+                    && !frame.symbol.is_empty()
+                    && symbol_matches(&frame.symbol, &node.label)
+                {
+                    push_unique_node(&mut matched_nodes, node);
+                }
+            }
+            push_unique_str(&mut impacted_layers, &frame.architectural_layer);
+        }
+
+        for node in &matched_nodes {
+            push_unique_str(&mut impacted_layers, &node.architectural_layer);
+        }
+
+        let mut related_edges: Vec<StructuralEdge> = Vec::new();
+        for edge in edges {
+            let touches_matched = matched_nodes
+                .iter()
+                .any(|n| n.node_id == edge.source_id || n.node_id == edge.target_id);
+            if touches_matched
+                && !related_edges.iter().any(|e| {
+                    e.source_id == edge.source_id
+                        && e.target_id == edge.target_id
+                        && e.relation == edge.relation
+                })
+            {
+                related_edges.push(edge.clone());
+            }
+        }
+
+        MappedStacktraceGraph {
+            frames,
+            matched_nodes,
+            related_edges,
+            impacted_layers,
+        }
+    }
+
+    pub fn map_with_extractor(
+        &self,
+        stacktrace: &str,
+        files: &[(String, String)],
+    ) -> MappedStacktraceGraph {
+        let (nodes, edges) = AstGraphExtractor::new().extract_from_in_memory_files(files);
+        self.map_to_graph(stacktrace, &nodes, &edges)
+    }
+}
+
+fn parse_rust_backtrace_symbol_line(trimmed: &str) -> Option<String> {
+    let (idx_part, rest) = trimmed.split_once(':')?;
+    if idx_part.is_empty() || !idx_part.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let sym = rest.trim();
+    if sym.is_empty()
+        || has_supported_source_ext(sym)
+        || [".rs:", ".ts:", ".tsx:", ".js:", ".jsx:"]
+            .iter()
+            .any(|ext| sym.contains(ext))
+    {
+        return None;
+    }
+    Some(sym.to_string())
+}
+
+fn parse_v8_frame(trimmed: &str) -> Option<StacktraceFrame> {
+    let open_paren = trimmed.rfind('(')?;
+    let close_paren = trimmed.rfind(')')?;
+    if close_paren <= open_paren {
+        return None;
+    }
+    let location = &trimmed[open_paren + 1..close_paren];
+    let (file_path, line, column) = parse_location_token(location)?;
+    let mut prefix = trimmed[..open_paren].trim();
+    if let Some((idx, rest)) = prefix.split_once(':')
+        && !idx.is_empty()
+        && idx.chars().all(|c| c.is_ascii_digit())
+    {
+        prefix = rest.trim();
+    }
+    let without_at = prefix.strip_prefix("at ").unwrap_or(prefix).trim();
+    let symbol = without_at
+        .strip_prefix("async ")
+        .unwrap_or(without_at)
+        .trim()
+        .to_string();
+
+    Some(StacktraceFrame {
+        architectural_layer: detect_layer(&file_path),
+        file_path,
+        line,
+        column,
+        symbol,
+    })
+}
+
+fn parse_generic_frame(trimmed: &str) -> Option<StacktraceFrame> {
+    for raw_token in trimmed.split_whitespace() {
+        let token = raw_token.trim_matches(|c| matches!(c, '\'' | '"' | ',' | ')' | '('));
+        if let Some((file_path, line, column)) = parse_location_token(token) {
+            return Some(StacktraceFrame {
+                architectural_layer: detect_layer(&file_path),
+                file_path,
+                line,
+                column,
+                symbol: String::new(),
+            });
+        }
+    }
+    None
+}
+
+fn parse_location_token(token: &str) -> Option<(String, u32, u32)> {
+    let cleaned = token.trim_end_matches(':');
+    let (prefix, last) = cleaned.rsplit_once(':')?;
+    let last_num = last.parse::<u32>().ok()?;
+
+    if let Some((path_part, mid)) = prefix.rsplit_once(':')
+        && let Ok(line_num) = mid.parse::<u32>()
+    {
+        let normalized = normalize_path(path_part);
+        if has_supported_source_ext(&normalized) {
+            return Some((normalized, line_num, last_num));
+        }
+    }
+
+    let normalized = normalize_path(prefix);
+    if has_supported_source_ext(&normalized) {
+        return Some((normalized, last_num, 0));
+    }
+    None
+}
+
+fn normalize_path(path: &str) -> String {
+    let replaced = path.replace('\\', "/");
+    replaced.strip_prefix("./").unwrap_or(&replaced).to_string()
+}
+
+fn has_supported_source_ext(path: &str) -> bool {
+    is_rust(path) || is_typescript_or_js(path)
+}
+
+fn paths_match(frame_path: &str, node_path: &str) -> bool {
+    frame_path == node_path
+        || frame_path.ends_with(&format!("/{node_path}"))
+        || node_path.ends_with(&format!("/{frame_path}"))
+}
+
+fn symbol_matches(frame_symbol: &str, node_label: &str) -> bool {
+    frame_symbol == node_label
+        || frame_symbol.split("::").any(|seg| seg == node_label)
+        || frame_symbol.split('.').any(|seg| seg == node_label)
+}
+
+fn push_unique_node(target: &mut Vec<StructuralNode>, node: &StructuralNode) {
+    if !target.iter().any(|n| n.node_id == node.node_id) {
+        target.push(node.clone());
+    }
+}
+
+fn push_unique_str(target: &mut Vec<String>, value: &str) {
+    if !target.iter().any(|s| s == value) {
+        target.push(value.to_string());
+    }
+}
+
+fn escape_json(input: &str) -> String {
+    input
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\t', "\\t")
+}

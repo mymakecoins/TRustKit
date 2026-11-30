@@ -29,7 +29,10 @@ pub mod wave_coupling_analyzer;
 pub mod wave_planner;
 
 pub use ast_adapter::TreeSitterAstAuditorAdapter;
-pub use ast_graph_extractor::{AstGraphExtractor, detect_layer};
+pub use ast_graph_extractor::{
+    AstGraphExtractor, MappedStacktraceGraph, StacktraceAstGraphMapper, StacktraceFrame,
+    detect_layer,
+};
 pub use context_slicer::AstContextSlicer;
 pub use feature_extractor::MilestoneFeatureExtractor;
 pub use fowler_smells_lexical::{
