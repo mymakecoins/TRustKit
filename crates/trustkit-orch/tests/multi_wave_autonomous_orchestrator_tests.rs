@@ -378,3 +378,139 @@ fn test_task_003_orchestrator_enforces_red_failure() {
         other => panic!("Expected TddLifecycleViolation, got: {other:?}"),
     }
 }
+
+struct TempDirWorktreeProvider {
+    worktree_path: String,
+    merged: Mutex<Vec<String>>,
+}
+
+impl TempDirWorktreeProvider {
+    fn new(worktree_path: String) -> Self {
+        Self {
+            worktree_path,
+            merged: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl WorktreeIsolationPort for TempDirWorktreeProvider {
+    fn provision_worktree(
+        &self,
+        _cycle_id: &str,
+        task_id: &str,
+        _base_branch: &str,
+    ) -> Result<WorktreeAllocation, DomainViolation> {
+        Ok(WorktreeAllocation::Provisioned {
+            worktree_path: self.worktree_path.clone(),
+            branch_name: format!("worktree/{task_id}"),
+            base_branch: "main".to_string(),
+        })
+    }
+
+    fn check_worktree_status(
+        &self,
+        _worktree_path: &str,
+    ) -> Result<WorktreeStatus, DomainViolation> {
+        Ok(WorktreeStatus {
+            worktree_path: self.worktree_path.clone(),
+            branch_name: "worktree/mock".to_string(),
+            is_clean: true,
+            head_commit_sha: "mock_sha_00000000000000000000000000000000".to_string(),
+        })
+    }
+
+    fn merge_and_prune_worktree(
+        &self,
+        task_id: &str,
+        _worktree_path: &str,
+        _target_branch: &str,
+    ) -> Result<String, DomainViolation> {
+        self.merged.lock().unwrap().push(task_id.to_string());
+        Ok("mock_merged_sha_1234567890abcdef12345678".to_string())
+    }
+}
+
+struct ZeroThenRedThenGreenSupervisor {
+    calls: Mutex<usize>,
+}
+
+impl ZeroThenRedThenGreenSupervisor {
+    fn new() -> Self {
+        Self {
+            calls: Mutex::new(0),
+        }
+    }
+}
+
+impl AsyncExecutionSupervisorPort for ZeroThenRedThenGreenSupervisor {
+    fn execute_supervised(
+        &self,
+        _request: &SupervisedExecutionRequest,
+    ) -> Result<SupervisedExecutionOutcome, DomainViolation> {
+        let mut count = self.calls.lock().unwrap();
+        *count += 1;
+        let (exit_code, stdout_tail) = match *count {
+            1 => (
+                0,
+                "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
+                    .to_string(),
+            ),
+            2 => (
+                101,
+                "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out"
+                    .to_string(),
+            ),
+            _ => (
+                0,
+                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
+                    .to_string(),
+            ),
+        };
+        Ok(SupervisedExecutionOutcome {
+            exit_code,
+            duration_ms: 5,
+            stdout_tail,
+            stderr_tail: String::new(),
+            output_blake3_digest: format!("mock_digest_{count}"),
+        })
+    }
+}
+
+#[test]
+fn test_orchestrator_appends_red_contract_on_zero_filtered_tests_for_preexisting_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let rel_target = "crates/trustkit-core/src/module_depth_entities.rs";
+    let target_path = dir.path().join(rel_target);
+    std::fs::create_dir_all(target_path.parent().unwrap()).expect("create parent dirs");
+    std::fs::write(&target_path, "pub struct ExistingEntity;\n").expect("write preexisting file");
+
+    let t1 = create_task("TASK-001", 1, rel_target);
+    let repo = MockEvidenceRepo::new(vec![t1]);
+    let worktree_port = TempDirWorktreeProvider::new(dir.path().to_string_lossy().to_string());
+    let supervisor = ZeroThenRedThenGreenSupervisor::new();
+    let reviewer = DefaultSemanticCodeReviewer::new();
+
+    let orchestrator = AutonomousWaveOrchestrator::new();
+    let req = MultiWaveExecutionRequest {
+        cycle_id: "test-cycle",
+        wave_indices: &[1],
+        target_branch: "develop",
+        now_iso: "2026-11-29T21:30:00Z",
+    };
+    let deps = MultiWaveDependencies {
+        repo: &repo,
+        worktree_port: &worktree_port,
+        supervisor: &supervisor,
+        reviewer: &reviewer,
+        builder_dispatcher: None,
+    };
+    let result = orchestrator.execute_wave_loop(&req, &deps);
+
+    assert!(result.is_ok(), "Expected success, got: {result:?}");
+    assert_eq!(*supervisor.calls.lock().unwrap(), 3);
+    let updated = std::fs::read_to_string(&target_path).expect("read updated file");
+    assert!(
+        updated.contains("test_task_001_red_phase_contract"),
+        "Expected RED contract to be appended to preexisting file"
+    );
+}
