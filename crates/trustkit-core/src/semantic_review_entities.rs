@@ -3,6 +3,10 @@
 // Constitutional Principle II: Absolute Prohibition of NULL & Special Cases.
 // Constitutional Principle VI: Ubiquitous Language & Focused Modular Clean Code (< 250 LOC).
 
+pub use crate::cross_vendor_consensus_policy::{
+    CrossVendorConsensusOutcome, CrossVendorConsensusPolicy, VendorReviewVote,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CodeReviewEffortLevel {
     Low,
@@ -229,77 +233,6 @@ impl SecurityReviewVerdict {
                 format!("FAIL ({} vulnerabilidades detectadas)", findings.len())
             }
         }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum ModelVendorFamily {
-    Claude,
-    Gemini,
-    Codex,
-    Antigravity,
-    Custom(String),
-}
-
-impl ModelVendorFamily {
-    pub fn from_agent_name(name: &str) -> Self {
-        let normalized = name.trim().to_ascii_lowercase();
-        match normalized.as_str() {
-            "agy" | "antigravity" => Self::Antigravity,
-            "claude" | "anthropic" => Self::Claude,
-            "gemini" | "google" => Self::Gemini,
-            "codex" | "openai" => Self::Codex,
-            _ => Self::Custom(normalized),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CrossVendorConsensusPolicy {
-    pub builder_family: ModelVendorFamily,
-    pub reviewer_families: Vec<ModelVendorFamily>,
-    pub enforce_heterogeneous_vendors: bool,
-}
-
-impl CrossVendorConsensusPolicy {
-    pub fn validate_heterogeneity(&self) -> Result<(), String> {
-        if !self.enforce_heterogeneous_vendors {
-            return Ok(());
-        }
-        if self.reviewer_families.is_empty() {
-            return Err(
-                "Cross-vendor consensus requires at least one configured reviewer".to_string(),
-            );
-        }
-        if self
-            .reviewer_families
-            .iter()
-            .any(|family| family == &self.builder_family)
-        {
-            return Err(
-                "Reviewer vendor family cannot match builder vendor family when heterogeneous consensus is enforced".to_string(),
-            );
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConsensusJuryVerdict {
-    pub unanimous_pass: bool,
-}
-
-impl ConsensusJuryVerdict {
-    pub fn from_member_approvals(approvals: &[(ModelVendorFamily, bool, usize)]) -> Self {
-        let unanimous_pass = !approvals.is_empty()
-            && approvals
-                .iter()
-                .all(|(_, approved, high_blocks)| *approved && *high_blocks == 0);
-        Self { unanimous_pass }
-    }
-
-    pub const fn is_unanimous_pass(&self) -> bool {
-        self.unanimous_pass
     }
 }
 

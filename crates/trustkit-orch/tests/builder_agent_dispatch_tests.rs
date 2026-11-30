@@ -22,6 +22,9 @@ use trustkit_orch::autonomous_wave_orchestrator::{
     AutonomousWaveOrchestrator, DefaultSemanticCodeReviewer, MultiWaveDependencies,
     MultiWaveExecutionRequest,
 };
+use trustkit_orch::builder_agent_dispatch::{
+    JuryDispatchRequest, JuryMemberSpec, MultiModelJuryDispatcher, parse_juror_vote_output,
+};
 use trustkit_orch::builder_agent_dispatcher::BuilderAgentDispatcher;
 
 struct SpyBuilderDispatcher {
@@ -518,57 +521,254 @@ fn test_builder_agent_dispatcher_propagates_non_zero_agent_exit_code() {
     assert!(msg.contains("agent-err"), "Must include stderr: {msg}");
 }
 
-#[test]
-fn test_builder_agent_dispatch_tests_multi_model_jury_rejects_same_vendor() {
-    let dir = tempdir().expect("tempdir");
-    let policy = trustkit_core::semantic_review_entities::CrossVendorConsensusPolicy {
-        builder_family: trustkit_core::semantic_review_entities::ModelVendorFamily::Claude,
-        reviewer_families: vec![
-            trustkit_core::semantic_review_entities::ModelVendorFamily::Claude,
-        ],
-        enforce_heterogeneous_vendors: true,
-    };
-    let dispatcher = trustkit_orch::builder_agent_dispatch::MultiModelJuryDispatcher::new(policy);
+struct MockJurySupervisor {
+    responses:
+        std::collections::BTreeMap<String, Result<SupervisedExecutionOutcome, DomainViolation>>,
+    recorded_commands: std::sync::Mutex<Vec<(String, Vec<String>)>>,
+}
 
-    let res = dispatcher.dispatch_readonly_jury(dir.path(), "diff --git", "# Spec");
-    assert!(
-        res.is_err(),
-        "Same-vendor reviewer must be rejected when heterogeneous consensus is enforced"
+impl MockJurySupervisor {
+    fn new(responses: Vec<(&str, Result<SupervisedExecutionOutcome, DomainViolation>)>) -> Self {
+        let mut map = std::collections::BTreeMap::new();
+        for (cmd, res) in responses {
+            map.insert(cmd.to_string(), res);
+        }
+        Self {
+            responses: map,
+            recorded_commands: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl AsyncExecutionSupervisorPort for MockJurySupervisor {
+    fn execute_supervised(
+        &self,
+        request: &SupervisedExecutionRequest,
+    ) -> Result<SupervisedExecutionOutcome, DomainViolation> {
+        self.recorded_commands
+            .lock()
+            .unwrap()
+            .push((request.command.clone(), request.args.clone()));
+        self.responses
+            .get(&request.command)
+            .cloned()
+            .unwrap_or_else(|| {
+                Ok(SupervisedExecutionOutcome {
+                    exit_code: 1,
+                    duration_ms: 1,
+                    stdout_tail: String::new(),
+                    stderr_tail: "unmocked command".to_string(),
+                    output_blake3_digest: "none".to_string(),
+                })
+            })
+    }
+}
+
+#[test]
+fn test_task_002_red_phase_contract() {
+    // Criterios: "Implementacao de MultiModelJuryDispatcher (RF-M4-02)"
+    assert!(JuryMemberSpec::new("", "claude-sonnet", "claude").is_err());
+    assert!(JuryMemberSpec::new("anthropic", "", "claude").is_err());
+    assert!(JuryMemberSpec::new("anthropic", "claude-sonnet", "").is_err());
+
+    let policy = trustkit_core::entities::CrossVendorConsensusPolicy::default();
+    assert!(MultiModelJuryDispatcher::new(policy, vec![]).is_err());
+
+    let dir = tempdir().expect("tempdir");
+    let members = vec![
+        JuryMemberSpec::new("anthropic", "claude-sonnet-4", "claude").expect("valid member"),
+        JuryMemberSpec::new("google", "gemini-2.5-pro", "gemini").expect("valid member"),
+    ];
+    let dispatcher = MultiModelJuryDispatcher::new(policy, members).expect("valid dispatcher");
+
+    let supervisor = MockJurySupervisor::new(vec![
+        (
+            "claude",
+            Ok(SupervisedExecutionOutcome {
+                exit_code: 0,
+                duration_ms: 12,
+                stdout_tail:
+                    r#"{"approved": true, "confidence": 9, "rationale": "Invariants verified"}"#
+                        .to_string(),
+                stderr_tail: String::new(),
+                output_blake3_digest: "h1".to_string(),
+            }),
+        ),
+        (
+            "gemini",
+            Ok(SupervisedExecutionOutcome {
+                exit_code: 0,
+                duration_ms: 15,
+                stdout_tail: "APPROVED: true\nCONFIDENCE: 8\nRATIONALE: Clean hexagonal boundary"
+                    .to_string(),
+                stderr_tail: String::new(),
+                output_blake3_digest: "h2".to_string(),
+            }),
+        ),
+    ]);
+
+    let req = JuryDispatchRequest::new(
+        "issue-62-202611301232",
+        "TASK-002",
+        dir.path(),
+        "Review TASK-002 diff",
+    );
+    let report = dispatcher
+        .dispatch_jury_with_supervisor(&req, &supervisor)
+        .expect("jury dispatch must succeed");
+
+    assert!(report.failed_members.is_empty());
+    assert_eq!(report.votes.len(), 2);
+    assert!(report.consensus.is_approved());
+    assert_eq!(
+        report.consensus,
+        trustkit_core::entities::CrossVendorConsensusOutcome::Approved {
+            distinct_vendors: 2,
+            approvals: 2,
+            total_votes: 2,
+        }
+    );
+
+    let recorded = supervisor.recorded_commands.lock().unwrap();
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(recorded[0].0, "claude");
+    assert!(recorded[0].1.contains(&"-p".to_string()));
+    assert_eq!(recorded[1].0, "gemini");
+    assert!(recorded[1].1.contains(&"--yolo".to_string()));
+}
+
+#[test]
+fn test_multi_model_jury_dispatcher_rejects_missing_worktree() {
+    let policy = trustkit_core::entities::CrossVendorConsensusPolicy::default();
+    let members = vec![
+        JuryMemberSpec::new("anthropic", "claude-sonnet", "claude").unwrap(),
+        JuryMemberSpec::new("google", "gemini-pro", "gemini").unwrap(),
+    ];
+    let dispatcher = MultiModelJuryDispatcher::new(policy, members).unwrap();
+    let req = JuryDispatchRequest::new(
+        "cyc-1",
+        "TASK-002",
+        "/path/that/does/not/exist/jury/99999",
+        "Review",
+    );
+    let err = dispatcher.dispatch_jury(&req).unwrap_err();
+    match err {
+        DomainViolation::InfrastructureBoundaryFault { subsystem, details } => {
+            assert_eq!(subsystem, "multi_model_jury_dispatcher");
+            assert!(details.contains("Worktree path does not exist"));
+        }
+        other => panic!("Expected InfrastructureBoundaryFault, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_multi_model_jury_dispatcher_handles_juror_failure_and_insufficient_diversity() {
+    let dir = tempdir().expect("tempdir");
+    let policy = trustkit_core::entities::CrossVendorConsensusPolicy::default();
+    let members = vec![
+        JuryMemberSpec::new("anthropic", "claude-sonnet", "claude").unwrap(),
+        JuryMemberSpec::new("google", "gemini-pro", "gemini").unwrap(),
+    ];
+    let dispatcher = MultiModelJuryDispatcher::new(policy, members).unwrap();
+
+    let supervisor = MockJurySupervisor::new(vec![
+        (
+            "claude",
+            Ok(SupervisedExecutionOutcome {
+                exit_code: 0,
+                duration_ms: 10,
+                stdout_tail: r#"{"approved": true, "confidence": 9, "rationale": "Looks good"}"#
+                    .to_string(),
+                stderr_tail: String::new(),
+                output_blake3_digest: "h1".to_string(),
+            }),
+        ),
+        (
+            "gemini",
+            Ok(SupervisedExecutionOutcome {
+                exit_code: 2,
+                duration_ms: 5,
+                stdout_tail: String::new(),
+                stderr_tail: "rate limited".to_string(),
+                output_blake3_digest: "h2".to_string(),
+            }),
+        ),
+    ]);
+
+    let req = JuryDispatchRequest::new("cyc-1", "TASK-002", dir.path(), "Review");
+    let report = dispatcher
+        .dispatch_jury_with_supervisor(&req, &supervisor)
+        .expect("report should still be produced");
+
+    assert_eq!(report.votes.len(), 1);
+    assert_eq!(report.failed_members.len(), 1);
+    assert!(report.failed_members[0].contains("google/gemini-pro"));
+    assert!(!report.consensus.is_approved());
+    assert_eq!(
+        report.consensus,
+        trustkit_core::entities::CrossVendorConsensusOutcome::InsufficientVendorDiversity {
+            distinct_vendors: 1,
+            required_vendors: 2,
+        }
     );
 }
 
 #[test]
-fn test_builder_agent_dispatch_tests_multi_model_jury_dispatches_readonly_and_unanimous() {
+fn test_multi_model_jury_dispatcher_rejects_when_juror_votes_against() {
     let dir = tempdir().expect("tempdir");
-    let policy = trustkit_core::semantic_review_entities::CrossVendorConsensusPolicy {
-        builder_family: trustkit_core::semantic_review_entities::ModelVendorFamily::Claude,
-        reviewer_families: vec![
-            trustkit_core::semantic_review_entities::ModelVendorFamily::Gemini,
-            trustkit_core::semantic_review_entities::ModelVendorFamily::Codex,
-        ],
-        enforce_heterogeneous_vendors: true,
-    };
-    let dispatcher = trustkit_orch::builder_agent_dispatch::MultiModelJuryDispatcher::new(policy)
-        .with_reviewer_commands(vec![
-            (
-                trustkit_core::semantic_review_entities::ModelVendorFamily::Gemini,
-                "sh -c 'echo PASS'".to_string(),
-            ),
-            (
-                trustkit_core::semantic_review_entities::ModelVendorFamily::Codex,
-                "sh -c 'echo PASS'".to_string(),
-            ),
-        ]);
+    let policy = trustkit_core::entities::CrossVendorConsensusPolicy::default();
+    let members = vec![
+        JuryMemberSpec::new("anthropic", "claude-sonnet", "claude").unwrap(),
+        JuryMemberSpec::new("openai", "codex", "codex").unwrap(),
+    ];
+    let dispatcher = MultiModelJuryDispatcher::new(policy, members).unwrap();
 
+    let supervisor = MockJurySupervisor::new(vec![
+        (
+            "claude",
+            Ok(SupervisedExecutionOutcome {
+                exit_code: 0,
+                duration_ms: 10,
+                stdout_tail: r#"{"approved": true, "confidence": 9, "rationale": "OK"}"#
+                    .to_string(),
+                stderr_tail: String::new(),
+                output_blake3_digest: "h1".to_string(),
+            }),
+        ),
+        (
+            "codex",
+            Ok(SupervisedExecutionOutcome {
+                exit_code: 0,
+                duration_ms: 11,
+                stdout_tail:
+                    r#"{"approved": false, "confidence": 9, "rationale": "Missing edge case"}"#
+                        .to_string(),
+                stderr_tail: String::new(),
+                output_blake3_digest: "h2".to_string(),
+            }),
+        ),
+    ]);
+
+    let req = JuryDispatchRequest::new("cyc-1", "TASK-002", dir.path(), "Review");
     let report = dispatcher
-        .dispatch_readonly_jury(dir.path(), "diff --git", "# Spec")
-        .expect("heterogeneous jury should dispatch");
-    assert!(report.verdict.is_unanimous_pass());
-    assert_eq!(report.member_evidences.len(), 2);
-    assert!(
-        report
-            .member_evidences
-            .iter()
-            .all(|ev| !ev.blake3_digest.is_empty())
-    );
+        .dispatch_jury_with_supervisor(&req, &supervisor)
+        .expect("report should be produced");
+
+    assert!(!report.consensus.is_approved());
+    match report.consensus {
+        trustkit_core::entities::CrossVendorConsensusOutcome::Rejected {
+            approvals,
+            rejections,
+            total_votes,
+            ..
+        } => {
+            assert_eq!(approvals, 1);
+            assert_eq!(rejections, 1);
+            assert_eq!(total_votes, 2);
+        }
+        other => panic!("Expected Rejected, got {other:?}"),
+    }
+
+    let member = JuryMemberSpec::new("google", "gemini", "gemini").unwrap();
+    assert!(parse_juror_vote_output(&member, "unstructured garbage").is_err());
 }

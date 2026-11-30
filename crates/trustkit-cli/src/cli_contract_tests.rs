@@ -432,6 +432,49 @@ fn test_parse_reviewer_agents_flag_on_task_review_gauntlet_and_auto() {
 }
 
 #[test]
+fn test_task_003_red_phase_contract() {
+    // Criterios: "Implementacao de CliTaskSimplifyCommand (RF-M3-03)"
+    let args = [
+        "trustkit",
+        "task",
+        "simplify",
+        "TASK-003",
+        "--path",
+        "crates/trustkit-cli/src/cli_contract.rs",
+        "--json",
+    ];
+    let cli = Cli::try_parse_from(args).expect("parse task simplify should succeed");
+    assert!(cli.is_json_mode());
+    match cli.command {
+        Command::Task(TaskArgs {
+            action: TaskSubcommand::Simplify(simplify_args),
+        }) => {
+            assert_eq!(simplify_args.task_id, "TASK-003");
+            assert_eq!(
+                simplify_args.path.as_deref(),
+                Some("crates/trustkit-cli/src/cli_contract.rs")
+            );
+            assert!(simplify_args.json);
+        }
+        _ => panic!("Expected task simplify command"),
+    }
+
+    let minimal_cli =
+        Cli::try_parse_from(["tk", "task", "simplify", "TASK-003"]).expect("parse minimal");
+    assert!(!minimal_cli.is_json_mode());
+    match minimal_cli.command {
+        Command::Task(TaskArgs {
+            action: TaskSubcommand::Simplify(simplify_args),
+        }) => {
+            assert_eq!(simplify_args.task_id, "TASK-003");
+            assert!(simplify_args.path.is_none());
+            assert!(!simplify_args.json);
+        }
+        _ => panic!("Expected task simplify command"),
+    }
+}
+
+#[test]
 fn test_parse_governance_consensus_from_trustkit_toml() {
     let toml_content = r#"
 [governance.consensus]
@@ -441,4 +484,67 @@ enforce_heterogeneous_vendors = true
     let parsed = ConsensusTomlConfig::from_toml_str(toml_content);
     assert_eq!(parsed.reviewer_agents, vec!["gemini", "codex"]);
     assert!(parsed.enforce_heterogeneous_vendors);
+}
+
+#[test]
+fn test_task_003_simplify_audit_detects_unslop_and_passes_clean_module() {
+    let dir = tempfile::tempdir().expect("create tempdir");
+
+    let unslop_file = dir.path().join("unslop.rs");
+    std::fs::write(
+        &unslop_file,
+        r#"
+pub fn alpha(x: i32) -> i32 {
+    let doubled = x.saturating_mul(2);
+    doubled.saturating_add(10)
+}
+
+pub fn beta(x: i32) -> i32 {
+    let doubled = x.saturating_mul(2);
+    doubled.saturating_add(10)
+}
+
+pub fn unfinished() -> i32 {
+    todo!()
+}
+"#,
+    )
+    .expect("write unslop.rs");
+
+    let fail_report = crate::commands::task_simplify_cmd::audit_paths("TASK-003", &[unslop_file])
+        .expect("audit unslop");
+    assert_eq!(fail_report.verdict, "FAIL");
+    assert_eq!(fail_report.files_scanned, 1);
+    assert!(fail_report.smells_count >= 2);
+    let fail_json = serde_json::to_string(&fail_report).expect("serialize fail report");
+    assert!(!fail_json.contains("null"));
+
+    let clean_file = dir.path().join("clean.rs");
+    std::fs::write(
+        &clean_file,
+        r#"
+pub fn compute_total(a: i32, b: i32) -> i32 {
+    helper_one(a).saturating_add(helper_two(b))
+}
+
+fn helper_one(v: i32) -> i32 {
+    v.saturating_mul(3)
+}
+
+fn helper_two(v: i32) -> i32 {
+    v.saturating_add(7)
+}
+
+fn helper_three(v: i32) -> i32 {
+    v.saturating_sub(1)
+}
+"#,
+    )
+    .expect("write clean.rs");
+
+    let pass_report = crate::commands::task_simplify_cmd::audit_paths("TASK-003", &[clean_file])
+        .expect("audit clean");
+    assert_eq!(pass_report.verdict, "PASS");
+    assert_eq!(pass_report.smells_count, 0);
+    assert_eq!(pass_report.shallow_modules_count, 0);
 }

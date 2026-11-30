@@ -308,3 +308,90 @@ fn test_knowledge_entities_tests_task_001_glossary_entry_and_adr_triage() {
     assert!(!skipped_adr.verdict.is_approved());
     assert!(skipped_adr.to_json().contains("\"verdict\":\"SkipAdr\""));
 }
+
+#[test]
+fn test_verification_playbook_and_visual_evidence_manifest_contract() {
+    let playbook = VerificationPlaybook::new(
+        "auth/login-flow",
+        "cargo run --bin app",
+        "http://127.0.0.1:8080/health",
+        vec![
+            "Abrir /login".to_string(),
+            "Submeter credenciais validas".to_string(),
+        ],
+        vec!["Dashboard principal visivel sem erros".to_string()],
+        vec!["crates/app/src/auth.rs".to_string()],
+    )
+    .expect("valid verification playbook");
+
+    assert_eq!(playbook.module_slug, "auth/login-flow");
+    assert_eq!(playbook.wiki_slug, "verification/auth/login-flow");
+
+    let doc = playbook.to_knowledge_document("2026-11-30T14:14:00Z", "blake3_pb_001");
+    assert_eq!(doc.slug, "verification/auth/login-flow");
+    assert!(doc.has_tag("verification"));
+    assert!(doc.has_tag("playbook"));
+    assert!(doc.body_markdown.contains("cargo run --bin app"));
+    assert!(doc.body_markdown.contains("[[crates/app/src/auth.rs]]"));
+    assert!(!playbook.to_json().contains("null"));
+
+    assert!(
+        VerificationPlaybook::new(
+            "../escape",
+            "cargo run",
+            "/health",
+            vec!["step".to_string()],
+            vec!["assert".to_string()],
+            vec![],
+        )
+        .is_err()
+    );
+    assert!(
+        VerificationPlaybook::new(
+            "valid-slug",
+            "   ",
+            "/health",
+            vec!["step".to_string()],
+            vec!["assert".to_string()],
+            vec![],
+        )
+        .is_err()
+    );
+
+    let entry = VisualArtifactEntry::new(
+        "docs/specs/issue-63/evidences/login.png",
+        "Dado usuario valido Quando autentica Entao exibe dashboard",
+        "blake3_img_001",
+        "<img src=\"https://github.com/org/repo/blob/main/docs/specs/issue-63/evidences/login.png?raw=true\" alt=\"login\" />",
+    )
+    .expect("valid visual artifact entry");
+
+    assert!(!entry.to_json().contains("null"));
+    assert!(
+        VisualArtifactEntry::new(
+            "docs/specs/issue-63/evidences/bad.png",
+            "Cenario",
+            "blake3_img_002",
+            "<img src=\"https://raw.githubusercontent.com/org/repo/main/bad.png\" />",
+        )
+        .is_err()
+    );
+
+    let empty_manifest =
+        VisualEvidenceManifest::new("issue-63-202611301414", vec![]).expect("valid empty manifest");
+    assert!(empty_manifest.is_empty());
+    assert_eq!(empty_manifest.variant_label(), "EMPTY_VISUAL_EVIDENCE");
+    assert!(!empty_manifest.to_json().contains("null"));
+
+    let populated_manifest = VisualEvidenceManifest::new("issue-63-202611301414", vec![entry])
+        .expect("valid populated manifest");
+    assert!(!populated_manifest.is_empty());
+    assert_eq!(populated_manifest.variant_label(), "POPULATED");
+    let gallery = populated_manifest.to_markdown_gallery();
+    assert!(gallery.contains("blake3_img_001"));
+    assert!(gallery.contains("?raw=true"));
+    let manifest_json = populated_manifest.to_json();
+    assert!(manifest_json.contains("\"outcome\":\"POPULATED\""));
+    assert!(manifest_json.contains("\"artifact_count\":1"));
+    assert!(!manifest_json.contains("null"));
+}

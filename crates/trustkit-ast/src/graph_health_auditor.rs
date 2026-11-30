@@ -4,11 +4,11 @@
 // Constitutional Principle IV: Zero Panic.
 // Constitutional Principle VI: Focused Modular Clean Code (< 250 LOC).
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use trustkit_core::entities::{
-    GodNodeMetric, GraphHealthReport, GraphHealthVerdict, GraphTraversalOutcome, ModuleDepthMetric,
-    SeamClassification, ShortestPathOutcome, StructuralEdge, StructuralNode, SurprisingEdge,
-    TraversalMode,
+    BlastRadiusAssessment, EdgeRelationKind, GodNodeMetric, GraphHealthReport, GraphHealthVerdict,
+    GraphNodeKind, GraphTraversalOutcome, ModuleDepthMetric, SeamClassification,
+    ShortestPathOutcome, StructuralEdge, StructuralNode, SurprisingEdge, TraversalMode,
 };
 use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::StructuralGraphAnalyzerPort;
@@ -35,6 +35,15 @@ impl GraphHealthAuditor {
         edges: &[StructuralEdge],
     ) -> Vec<SeamClassification> {
         ModuleDepthAnalyzer::new().classify_seams(nodes, edges)
+    }
+
+    pub fn classify_blast_radius(
+        &self,
+        changed_files: &[String],
+        nodes: &[StructuralNode],
+        edges: &[StructuralEdge],
+    ) -> BlastRadiusAssessment {
+        AstBlastRadiusClassifier::new().classify_blast_radius(changed_files, nodes, edges)
     }
 
     pub fn compute_cohesion_scores(
@@ -303,4 +312,148 @@ fn check_hexagonal_violation(s_layer: &str, t_layer: &str, t_id: &str) -> Option
         ));
     }
     None
+}
+
+/// AST-backed Blast Radius Classifier (RF-M6-02).
+/// Evaluates touched files against the structural graph to classify changes into
+/// LocalizedPatch, CrossModuleFeature, or ArchitecturalMutation.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct AstBlastRadiusClassifier;
+
+impl AstBlastRadiusClassifier {
+    pub const fn new() -> Self {
+        Self
+    }
+
+    pub fn classify_blast_radius(
+        &self,
+        changed_files: &[String],
+        nodes: &[StructuralNode],
+        edges: &[StructuralEdge],
+    ) -> BlastRadiusAssessment {
+        let mut touched_set: BTreeSet<String> = BTreeSet::new();
+        for file in changed_files {
+            let trimmed = file.trim();
+            if !trimmed.is_empty() {
+                touched_set.insert(trimmed.to_string());
+            }
+        }
+
+        let mut node_to_file: HashMap<&str, &str> = HashMap::with_capacity(nodes.len());
+        let mut file_to_layer: HashMap<&str, &str> = HashMap::new();
+        let mut altered_traits_set: BTreeSet<String> = BTreeSet::new();
+
+        for node in nodes {
+            node_to_file.insert(node.node_id.as_str(), node.source_file.as_str());
+            file_to_layer
+                .entry(node.source_file.as_str())
+                .or_insert(node.architectural_layer.as_str());
+
+            if touched_set.contains(node.source_file.as_str()) && is_public_trait_or_port_node(node)
+            {
+                altered_traits_set.insert(node.label.clone());
+            }
+        }
+
+        for file in &touched_set {
+            if is_port_contract_file(file) && altered_traits_set.is_empty() {
+                altered_traits_set.insert(file.clone());
+            }
+        }
+
+        let mut fan_in_by_file: HashMap<&str, usize> = HashMap::new();
+        for edge in edges {
+            if matches!(edge.relation, EdgeRelationKind::DefinesSymbol) {
+                continue;
+            }
+            let target_file = node_to_file
+                .get(edge.target_id.as_str())
+                .copied()
+                .unwrap_or(edge.target_id.as_str());
+            if !touched_set.contains(target_file) {
+                continue;
+            }
+            let source_file = node_to_file
+                .get(edge.source_id.as_str())
+                .copied()
+                .unwrap_or(edge.source_file.as_str());
+            if source_file != target_file && edge.source_id != edge.target_id {
+                *fan_in_by_file.entry(target_file).or_default() += 1;
+            }
+        }
+
+        let mut accumulated_fan_in: usize = 0;
+        let mut affected_god_nodes: Vec<String> = Vec::new();
+        let mut crates_set: BTreeSet<String> = BTreeSet::new();
+        let mut touches_security_or_invariants = false;
+
+        for file in &touched_set {
+            let file_fan_in = fan_in_by_file.get(file.as_str()).copied().unwrap_or(0);
+            accumulated_fan_in += file_fan_in;
+            if file_fan_in >= BlastRadiusAssessment::HIGH_FAN_IN_THRESHOLD {
+                affected_god_nodes.push(file.clone());
+            }
+
+            let layer_fallback = file_to_layer
+                .get(file.as_str())
+                .copied()
+                .unwrap_or("workspace");
+            crates_set.insert(extract_crate_name(file, layer_fallback));
+
+            if is_security_or_invariant_path(file) {
+                touches_security_or_invariants = true;
+            }
+        }
+
+        BlastRadiusAssessment::evaluate(
+            touched_set.into_iter().collect(),
+            accumulated_fan_in,
+            altered_traits_set.into_iter().collect(),
+            affected_god_nodes,
+            crates_set.into_iter().collect(),
+            touches_security_or_invariants,
+        )
+    }
+}
+
+fn is_public_trait_or_port_node(node: &StructuralNode) -> bool {
+    if node.kind != GraphNodeKind::PublicSymbol {
+        return false;
+    }
+    node.label.ends_with("Port")
+        || node.label.starts_with("trait ")
+        || node.node_id.contains("Port")
+        || is_port_contract_file(&node.source_file)
+}
+
+fn is_port_contract_file(file_path: &str) -> bool {
+    file_path.ends_with("/ports.rs") || file_path == "ports.rs" || file_path.contains("/ports/")
+}
+
+fn extract_crate_name(file_path: &str, fallback_layer: &str) -> String {
+    if let Some((_, after_crates)) = file_path.split_once("crates/") {
+        if let Some((crate_name, _)) = after_crates.split_once('/') {
+            if !crate_name.is_empty() {
+                return crate_name.to_string();
+            }
+        }
+    }
+    if fallback_layer.is_empty() {
+        "workspace".to_string()
+    } else {
+        fallback_layer.to_string()
+    }
+}
+
+fn is_security_or_invariant_path(file_path: &str) -> bool {
+    let lower = file_path.to_lowercase();
+    lower.contains("security")
+        || lower.contains("invariant")
+        || lower.contains("policy")
+        || lower.contains("credential")
+        || lower.contains("sandbox")
+        || lower.contains("permission")
+        || lower.contains("/auth")
+        || lower.contains("auth_")
+        || lower.contains("_auth")
 }

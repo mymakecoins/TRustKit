@@ -92,56 +92,102 @@ fn test_security_review_verdict_vulnerabilities_detected_report_line() {
     );
 }
 
-#[test]
-fn test_cross_vendor_consensus_policy_rejects_same_vendor_reviewer_when_enforced() {
-    let policy = CrossVendorConsensusPolicy {
-        builder_family: ModelVendorFamily::Claude,
-        reviewer_families: vec![ModelVendorFamily::Claude, ModelVendorFamily::Gemini],
-        enforce_heterogeneous_vendors: true,
-    };
-
-    let result = policy.validate_heterogeneity();
-    assert!(result.is_err());
+fn make_vote(vendor: &str, approved: bool, confidence: u8) -> VendorReviewVote {
+    VendorReviewVote {
+        vendor: vendor.to_string(),
+        model_id: format!("{vendor}-default"),
+        approved,
+        confidence,
+        rationale: "Verified against domain invariants".to_string(),
+    }
 }
 
 #[test]
-fn test_cross_vendor_consensus_policy_accepts_distinct_reviewer_families() {
-    let policy = CrossVendorConsensusPolicy {
-        builder_family: ModelVendorFamily::Claude,
-        reviewer_families: vec![ModelVendorFamily::Gemini, ModelVendorFamily::Codex],
-        enforce_heterogeneous_vendors: true,
-    };
+fn test_task_001_red_phase_contract() {
+    // Criterios: "Implementacao de CrossVendorConsensusPolicy (RF-M4-01)"
+    let policy = CrossVendorConsensusPolicy::default();
+    assert_eq!(policy.min_distinct_vendors, 2);
+    assert_eq!(policy.min_agreement_percent, 100);
+    assert_eq!(policy.min_confidence, 8);
 
-    assert!(policy.validate_heterogeneity().is_ok());
+    let votes = vec![
+        make_vote("anthropic", true, 9),
+        make_vote("google", true, 9),
+    ];
+    let outcome = policy.evaluate(&votes);
+    assert!(outcome.is_approved());
+    assert_eq!(outcome.status_label(), "APPROVED");
     assert_eq!(
-        ModelVendorFamily::from_agent_name("agy"),
-        ModelVendorFamily::Antigravity
-    );
-    assert_eq!(
-        ModelVendorFamily::from_agent_name("gemini"),
-        ModelVendorFamily::Gemini
-    );
-    assert_eq!(
-        ModelVendorFamily::from_agent_name("codex"),
-        ModelVendorFamily::Codex
-    );
-    assert_eq!(
-        ModelVendorFamily::from_agent_name("claude"),
-        ModelVendorFamily::Claude
+        outcome,
+        CrossVendorConsensusOutcome::Approved {
+            distinct_vendors: 2,
+            approvals: 2,
+            total_votes: 2,
+        }
     );
 }
 
 #[test]
-fn test_consensus_jury_verdict_requires_unanimous_pass() {
-    let unanimous = ConsensusJuryVerdict::from_member_approvals(&[
-        (ModelVendorFamily::Gemini, true, 0),
-        (ModelVendorFamily::Codex, true, 0),
-    ]);
-    assert!(unanimous.is_unanimous_pass());
+fn test_cross_vendor_consensus_policy_validation_rejects_invalid_bounds() {
+    assert!(CrossVendorConsensusPolicy::new(1, 100, 8).is_err());
+    assert!(CrossVendorConsensusPolicy::new(2, 0, 8).is_err());
+    assert!(CrossVendorConsensusPolicy::new(2, 101, 8).is_err());
+    assert!(CrossVendorConsensusPolicy::new(2, 100, 0).is_err());
+    assert!(CrossVendorConsensusPolicy::new(2, 100, 11).is_err());
 
-    let split = ConsensusJuryVerdict::from_member_approvals(&[
-        (ModelVendorFamily::Gemini, true, 0),
-        (ModelVendorFamily::Codex, false, 1),
-    ]);
-    assert!(!split.is_unanimous_pass());
+    let valid = CrossVendorConsensusPolicy::new(3, 67, 8).expect("valid policy");
+    assert_eq!(valid.min_distinct_vendors, 3);
+    assert_eq!(valid.min_agreement_percent, 67);
+    assert_eq!(valid.min_confidence, 8);
+}
+
+#[test]
+fn test_cross_vendor_consensus_requires_distinct_vendors_case_insensitive() {
+    let policy = CrossVendorConsensusPolicy::default();
+    let single_vendor_votes = vec![
+        make_vote("Anthropic", true, 9),
+        make_vote("  anthropic ", true, 10),
+        make_vote("", true, 10),
+    ];
+
+    let outcome = policy.evaluate(&single_vendor_votes);
+    assert!(!outcome.is_approved());
+    assert_eq!(outcome.status_label(), "INSUFFICIENT_VENDOR_DIVERSITY");
+    assert_eq!(
+        outcome,
+        CrossVendorConsensusOutcome::InsufficientVendorDiversity {
+            distinct_vendors: 1,
+            required_vendors: 2,
+        }
+    );
+}
+
+#[test]
+fn test_cross_vendor_consensus_enforces_confidence_floor_and_agreement_ratio() {
+    let policy = CrossVendorConsensusPolicy::default();
+    let low_conf_votes = vec![
+        make_vote("anthropic", true, 7),
+        make_vote("google", true, 9),
+    ];
+    let low_conf_outcome = policy.evaluate(&low_conf_votes);
+    assert!(!low_conf_outcome.is_approved());
+    assert_eq!(low_conf_outcome.status_label(), "INSUFFICIENT_CONFIDENCE");
+    assert_eq!(
+        low_conf_outcome,
+        CrossVendorConsensusOutcome::InsufficientConfidence {
+            low_confidence_vendors: vec!["anthropic".to_string()],
+            min_confidence: 8,
+        }
+    );
+
+    let split_votes = vec![
+        make_vote("anthropic", true, 9),
+        make_vote("google", false, 9),
+    ];
+    let rejected = policy.evaluate(&split_votes);
+    assert!(!rejected.is_approved());
+    assert_eq!(rejected.status_label(), "REJECTED");
+
+    let majority_policy = CrossVendorConsensusPolicy::new(2, 50, 8).expect("valid majority");
+    assert!(majority_policy.evaluate(&split_votes).is_approved());
 }

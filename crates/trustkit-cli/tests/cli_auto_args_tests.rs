@@ -67,6 +67,7 @@ fn test_task_001_validate_auto_without_issue_or_spec_fails() {
         target: "develop".to_string(),
         runtime: "auto".to_string(),
         agent_cmd: "".to_string(),
+        reviewer_agents: vec![],
         json: false,
     };
     let result = auto_args.validate();
@@ -110,6 +111,7 @@ fn test_auto_execute_without_agent_cmd_fails_in_non_interactive_mode() {
         target: "develop".to_string(),
         runtime: "auto".to_string(),
         agent_cmd: "".to_string(),
+        reviewer_agents: vec![],
         json: true,
     };
 

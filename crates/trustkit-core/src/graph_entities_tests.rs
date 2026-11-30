@@ -389,3 +389,91 @@ fn test_shallow_module_candidate_and_seam_classification_null_free_serialization
     assert_eq!(hypothetical_seam.adapter_count, 1);
     assert!(!hypothetical_seam.to_json().contains("null"));
 }
+
+#[test]
+fn test_blast_radius_tier_classification_and_escalation_policy_rf_m6_01() {
+    use crate::entities::{CliSecurityReviewFlag, SecurityReviewDecision, SecurityReviewMode};
+    use crate::security_review_policy::{
+        SecurityReviewPolicyConfig, resolve_security_review_decision_with_blast_radius,
+    };
+
+    let localized = BlastRadiusAssessment::evaluate(
+        vec!["crates/trustkit-core/src/osc7501_encoder.rs".to_string()],
+        2,
+        vec![],
+        vec![],
+        vec!["trustkit-core".to_string()],
+        false,
+    );
+    assert_eq!(localized.tier, BlastRadiusTier::LocalizedPatch);
+    assert_eq!(localized.tier.as_str(), "LOCALIZED_PATCH");
+    assert_eq!(localized.escalation.review_effort, "standard");
+    assert!(!localized.escalation.security_review_mandatory);
+    assert!(!localized.escalation.explicit_human_confirmation_required);
+    assert!(!localized.to_json().contains("null"));
+
+    let cross_module = BlastRadiusAssessment::evaluate(
+        vec![
+            "crates/trustkit-core/src/a.rs".to_string(),
+            "crates/trustkit-core/src/b.rs".to_string(),
+        ],
+        4,
+        vec![],
+        vec![],
+        vec!["trustkit-core".to_string()],
+        false,
+    );
+    assert_eq!(cross_module.tier, BlastRadiusTier::CrossModuleFeature);
+    assert_eq!(cross_module.tier.as_str(), "CROSS_MODULE_FEATURE");
+    assert_eq!(cross_module.escalation.review_effort, "standard");
+    assert!(!cross_module.escalation.security_review_mandatory);
+    assert!(!cross_module.to_json().contains("null"));
+
+    let architectural = BlastRadiusAssessment::evaluate(
+        vec!["crates/trustkit-core/src/ports.rs".to_string()],
+        14,
+        vec!["CycleEvidenceRepositoryPort".to_string()],
+        vec!["crates/trustkit-core/src/ports.rs".to_string()],
+        vec!["trustkit-core".to_string()],
+        false,
+    );
+    assert_eq!(architectural.tier, BlastRadiusTier::ArchitecturalMutation);
+    assert_eq!(architectural.tier.as_str(), "ARCHITECTURAL_MUTATION");
+    assert_eq!(architectural.escalation.review_effort, "high");
+    assert!(architectural.escalation.security_review_mandatory);
+    assert!(
+        architectural
+            .escalation
+            .explicit_human_confirmation_required
+    );
+    let arch_json = architectural.to_json();
+    assert!(arch_json.contains("\"tier\":\"ARCHITECTURAL_MUTATION\""));
+    assert!(arch_json.contains("\"review_effort\":\"high\""));
+    assert!(!arch_json.contains("null"));
+
+    let prompt_policy = SecurityReviewPolicyConfig::new(SecurityReviewMode::Prompt, 8)
+        .expect("valid prompt policy");
+    let escalated_decision = resolve_security_review_decision_with_blast_radius(
+        CliSecurityReviewFlag::Unspecified,
+        &prompt_policy,
+        architectural.tier,
+        false,
+        true,
+    );
+    assert_eq!(escalated_decision, SecurityReviewDecision::Execute);
+
+    let localized_decision = resolve_security_review_decision_with_blast_radius(
+        CliSecurityReviewFlag::Unspecified,
+        &prompt_policy,
+        localized.tier,
+        false,
+        true,
+    );
+    assert!(matches!(
+        localized_decision,
+        SecurityReviewDecision::Skip { .. }
+    ));
+
+    let roundtrip = BlastRadiusTier::from_str_label(architectural.tier.as_str());
+    assert_eq!(roundtrip, BlastRadiusTier::ArchitecturalMutation);
+}
