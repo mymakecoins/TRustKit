@@ -159,6 +159,23 @@ fn test_{fn_suffix}_red_phase_contract() {{
         worktree_root: &Path,
         target: &ScaffoldingTarget,
     ) -> Result<bool, DomainViolation> {
+        Self::append_contract_internal(worktree_root, target, None)
+    }
+
+    /// Appends a failing RED contract test, falling back to a cycle-scoped name if the task contract already exists.
+    pub fn append_scoped_red_contract_if_missing(
+        worktree_root: &Path,
+        target: &ScaffoldingTarget,
+        scope_id: &str,
+    ) -> Result<bool, DomainViolation> {
+        Self::append_contract_internal(worktree_root, target, Some(scope_id))
+    }
+
+    fn append_contract_internal(
+        worktree_root: &Path,
+        target: &ScaffoldingTarget,
+        scope_id: Option<&str>,
+    ) -> Result<bool, DomainViolation> {
         let full_path = worktree_root.join(&target.target_test_file);
         if !full_path.exists() {
             Self::scaffold(worktree_root, target)?;
@@ -177,13 +194,30 @@ fn test_{fn_suffix}_red_phase_contract() {{
         })?;
 
         let clean_task_id = target.task_id.trim();
-        let fn_suffix = clean_task_id.to_lowercase().replace('-', "_");
-        let marker = format!("TASK RED ASSERTION: {clean_task_id}");
-        if existing.contains(&marker)
-            || existing.contains(&format!("test_{fn_suffix}_red_phase_contract"))
-        {
+        let base_suffix = clean_task_id.to_lowercase().replace('-', "_");
+        let base_marker = format!("TASK RED ASSERTION: {clean_task_id}");
+        let base_exists = existing.contains(&base_marker)
+            || existing.contains(&format!("test_{base_suffix}_red_phase_contract"));
+
+        let (fn_suffix, marker) = if !base_exists {
+            (base_suffix, base_marker)
+        } else if let Some(scope) = scope_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let scope_slug: String = scope
+                .to_ascii_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            let scoped_suffix = format!("{base_suffix}_{scope_slug}");
+            let scoped_marker = format!("{base_marker}:{scope}");
+            if existing.contains(&scoped_marker)
+                || existing.contains(&format!("test_{scoped_suffix}_red_phase_contract"))
+            {
+                return Ok(false);
+            }
+            (scoped_suffix, scoped_marker)
+        } else {
             return Ok(false);
-        }
+        };
 
         let criteria_escaped = target.criteria_summary.replace('"', "\\\"");
         let lower_path = target.target_test_file.to_ascii_lowercase();

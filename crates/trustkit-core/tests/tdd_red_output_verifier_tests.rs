@@ -288,3 +288,28 @@ fn test_task_006_red_phase_contract() {
     );
     assert!(result.is_ok(), "TASK GREEN ASSERTION: TASK-006 verified");
 }
+
+#[test]
+fn test_red_verifier_does_not_confuse_20_passed_with_0_passed() {
+    let stdout = "running 20 tests\n\ntest result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.02s";
+    let result = RedVerifier::verify("TASK-003", 0, stdout, "");
+    assert!(
+        matches!(
+            result,
+            Err(DomainViolation::TddLifecycleViolation { ref task_id, .. }) if task_id == "TASK-003"
+        ),
+        "Expected TddLifecycleViolation for 20 passing tests, got: {:?}",
+        result
+    );
+}
+
+#[test]
+fn test_red_verifier_approves_10_passed_and_1_failed() {
+    let stdout = "running 11 tests\n\ntest result: FAILED. 10 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out";
+    let result = RedVerifier::verify("TASK-003", 101, stdout, "assertion failed");
+    assert!(
+        result.is_ok(),
+        "Expected Ok for 10 passed; 1 failed, got: {:?}",
+        result
+    );
+}
