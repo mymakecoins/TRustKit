@@ -234,3 +234,155 @@ fn escape_json(input: &str) -> String {
         .replace('\r', "\\r")
         .replace('\t', "\\t")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_module_depth_classification_labels_and_predicates() {
+        assert_eq!(ModuleDepthClassification::Deep.as_str(), "Deep");
+        assert!(ModuleDepthClassification::Deep.is_deep());
+        assert!(!ModuleDepthClassification::Deep.is_shallow());
+
+        assert_eq!(ModuleDepthClassification::Balanced.as_str(), "Balanced");
+        assert!(!ModuleDepthClassification::Balanced.is_deep());
+        assert!(!ModuleDepthClassification::Balanced.is_shallow());
+
+        assert_eq!(
+            ModuleDepthClassification::ShallowPassThrough.as_str(),
+            "ShallowPassThrough"
+        );
+        assert!(ModuleDepthClassification::ShallowPassThrough.is_shallow());
+        assert!(!ModuleDepthClassification::ShallowPassThrough.is_deep());
+
+        assert_eq!(
+            ModuleDepthClassification::from_str_label(" Deep "),
+            ModuleDepthClassification::Deep
+        );
+        assert_eq!(
+            ModuleDepthClassification::from_str_label("DEEP"),
+            ModuleDepthClassification::Deep
+        );
+        assert_eq!(
+            ModuleDepthClassification::from_str_label("ShallowPassThrough"),
+            ModuleDepthClassification::ShallowPassThrough
+        );
+        assert_eq!(
+            ModuleDepthClassification::from_str_label("SHALLOW_PASS_THROUGH"),
+            ModuleDepthClassification::ShallowPassThrough
+        );
+        assert_eq!(
+            ModuleDepthClassification::from_str_label("unknown"),
+            ModuleDepthClassification::Balanced
+        );
+    }
+
+    #[test]
+    fn test_module_depth_metric_evaluate_classifications_and_edge_cases() {
+        let deep = ModuleDepthMetric::evaluate("src/deep.rs", 2, 6, false);
+        assert_eq!(deep.depth_ratio_bps, 3_000);
+        assert_eq!(deep.classification, ModuleDepthClassification::Deep);
+        assert!(deep.passes_deletion_test);
+
+        let balanced = ModuleDepthMetric::evaluate("src/balanced.rs", 2, 4, false);
+        assert_eq!(balanced.depth_ratio_bps, 2_000);
+        assert_eq!(balanced.classification, ModuleDepthClassification::Balanced);
+        assert!(balanced.passes_deletion_test);
+
+        let shallow_ratio = ModuleDepthMetric::evaluate("src/shallow.rs", 3, 3, false);
+        assert_eq!(shallow_ratio.depth_ratio_bps, 1_000);
+        assert_eq!(
+            shallow_ratio.classification,
+            ModuleDepthClassification::ShallowPassThrough
+        );
+        assert!(!shallow_ratio.passes_deletion_test);
+
+        let shallow_delegate = ModuleDepthMetric::evaluate("src/delegate.rs", 1, 10, true);
+        assert_eq!(shallow_delegate.depth_ratio_bps, 10_000);
+        assert_eq!(
+            shallow_delegate.classification,
+            ModuleDepthClassification::ShallowPassThrough
+        );
+        assert!(!shallow_delegate.passes_deletion_test);
+
+        let zero_surface_with_impl = ModuleDepthMetric::evaluate("src/internal.rs", 0, 5, false);
+        assert_eq!(zero_surface_with_impl.depth_ratio_bps, 10_000);
+        assert_eq!(
+            zero_surface_with_impl.classification,
+            ModuleDepthClassification::Balanced
+        );
+        assert!(zero_surface_with_impl.passes_deletion_test);
+
+        let zero_both = ModuleDepthMetric::evaluate("src/empty.rs", 0, 0, false);
+        assert_eq!(zero_both.depth_ratio_bps, 1_000);
+        assert_eq!(
+            zero_both.classification,
+            ModuleDepthClassification::Balanced
+        );
+        assert!(zero_both.passes_deletion_test);
+    }
+
+    #[test]
+    fn test_module_depth_metric_and_candidate_to_json_escapes_special_chars() {
+        let metric = ModuleDepthMetric::evaluate("src/\"a\"\t\\b\n", 1, 3, false);
+        let json = metric.to_json();
+        assert_eq!(
+            json,
+            "{\"file_path\":\"src/\\\"a\\\"\\t\\\\b\\n\",\"public_surface_units\":1,\"internal_implementation_units\":3,\"depth_ratio_bps\":3000,\"classification\":\"Deep\",\"passes_deletion_test\":true}"
+        );
+
+        let candidate = ShallowModuleCandidate::new(
+            "src/thin.rs",
+            "seam_1",
+            4,
+            2,
+            "Fails deletion\r\ntest",
+            "Inline into \"caller\"",
+        );
+        assert_eq!(
+            candidate.to_json(),
+            "{\"file_path\":\"src/thin.rs\",\"affected_seam\":\"seam_1\",\"public_surface_units\":4,\"internal_implementation_units\":2,\"deletion_test_justification\":\"Fails deletion\\r\\ntest\",\"deepening_recommendation\":\"Inline into \\\"caller\\\"\"}"
+        );
+    }
+
+    #[test]
+    fn test_seam_classification_dedups_sorts_and_distinguishes_real_vs_hypothetical() {
+        assert_eq!(SeamKind::RealSeam.as_str(), "RealSeam");
+        assert!(SeamKind::RealSeam.is_real());
+        assert_eq!(SeamKind::HypotheticalSeam.as_str(), "HypotheticalSeam");
+        assert!(!SeamKind::HypotheticalSeam.is_real());
+
+        let real = SeamClassification::evaluate(
+            "storage_port",
+            "src/ports.rs",
+            vec![
+                "sqlite".to_string(),
+                "memory".to_string(),
+                "sqlite".to_string(),
+            ],
+        );
+        assert_eq!(real.kind, SeamKind::RealSeam);
+        assert_eq!(real.classification_label(), "RealSeam");
+        assert_eq!(real.adapter_count, 2);
+        assert_eq!(
+            real.connected_adapters,
+            vec!["memory".to_string(), "sqlite".to_string()]
+        );
+        assert!(real.rationale.contains("2 concrete adapters"));
+        assert_eq!(
+            real.to_json(),
+            "{\"seam_id\":\"storage_port\",\"source_file\":\"src/ports.rs\",\"classification\":\"RealSeam\",\"adapter_count\":2,\"connected_adapters\":[\"memory\",\"sqlite\"],\"rationale\":\"Validated RealSeam with 2 concrete adapters or test fakes connected\"}"
+        );
+
+        let hypothetical = SeamClassification::evaluate(
+            "single_port",
+            "src/ports.rs",
+            vec!["only_one".to_string(), "only_one".to_string()],
+        );
+        assert_eq!(hypothetical.kind, SeamKind::HypotheticalSeam);
+        assert_eq!(hypothetical.classification_label(), "HypotheticalSeam");
+        assert_eq!(hypothetical.adapter_count, 1);
+        assert!(hypothetical.rationale.contains("1 adapter(s)"));
+    }
+}
