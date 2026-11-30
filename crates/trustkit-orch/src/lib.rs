@@ -34,7 +34,10 @@ pub use autonomous_wave_orchestrator::{
     AutonomousWaveOrchestrator, DefaultSemanticCodeReviewer, MultiWaveDependencies,
     MultiWaveExecutionOutcome, MultiWaveExecutionRequest, TaskExecutionSummary,
 };
-pub use builder_agent_dispatch::{EphemeralTaskBriefGuard, compile_worktree_task_brief};
+pub use builder_agent_dispatch::{
+    EphemeralTaskBriefGuard, JuryDispatchReport, JuryDispatchRequest, JuryMemberSpec,
+    MultiModelJuryDispatcher, compile_worktree_task_brief, parse_juror_vote_output,
+};
 pub use builder_agent_dispatcher::BuilderAgentDispatcher;
 pub use certification_reporter::CycleCertificationReporter;
 pub use mcp_server::McpServer;
