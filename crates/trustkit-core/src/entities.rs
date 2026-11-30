@@ -3,6 +3,7 @@
 // Constitutional Principle VI: Ubiquitous Language & Focused Modular Clean Code (< 250 LOC).
 
 pub use crate::ast_entities::*;
+pub use crate::cross_vendor_consensus_policy::*;
 pub use crate::dual_axis_entities::*;
 pub use crate::dual_axis_scope_creep::*;
 use crate::errors::DomainViolation;
