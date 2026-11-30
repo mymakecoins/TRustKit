@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::{ForeignScreenshotInspection, VisualEvidencePort};
+use trustkit_core::verification_playbook_entities::{VisualArtifactEntry, VisualEvidenceManifest};
 
 #[derive(Debug, Clone)]
 pub struct VisualEvidenceGuard {
@@ -51,18 +52,150 @@ impl VisualEvidenceGuard {
         Ok(())
     }
 
-    fn is_visual_evidence_file(path_str: &str) -> bool {
+    fn is_image_extension(path_str: &str) -> bool {
         let lower = path_str.to_lowercase();
-        let is_image = lower.ends_with(".png")
+        lower.ends_with(".png")
             || lower.ends_with(".jpg")
             || lower.ends_with(".jpeg")
             || lower.ends_with(".webp")
-            || lower.ends_with(".svg");
+            || lower.ends_with(".svg")
+    }
 
-        is_image
+    fn is_visual_evidence_file(path_str: &str) -> bool {
+        let lower = path_str.to_lowercase();
+        Self::is_image_extension(&lower)
             && (lower.contains("evidence")
                 || lower.contains("screenshot")
                 || lower.contains("docs/specs"))
+    }
+}
+
+/// Bundles visual evidence artifacts from a repository directory into a sealed `VisualEvidenceManifest`.
+#[derive(Debug, Clone)]
+pub struct VisualEvidenceManifestBundler {
+    repo_root: PathBuf,
+    github_repo_slug: String,
+    branch: String,
+}
+
+impl VisualEvidenceManifestBundler {
+    pub fn new(
+        repo_root: impl Into<PathBuf>,
+        github_repo_slug: impl Into<String>,
+        branch: impl Into<String>,
+    ) -> Result<Self, DomainViolation> {
+        let slug = github_repo_slug.into().trim().to_string();
+        let branch = branch.into().trim().to_string();
+        if slug.is_empty() || !slug.contains('/') || slug.contains("..") {
+            return Err(DomainViolation::SpecOrTraceabilityIncomplete {
+                reason: "github_repo_slug must be a valid '<org>/<repo>' identifier".to_string(),
+                missing_artefact: "github_repo_slug".to_string(),
+            });
+        }
+        if branch.is_empty() || branch.contains("..") {
+            return Err(DomainViolation::SpecOrTraceabilityIncomplete {
+                reason: "branch cannot be empty or contain path traversal".to_string(),
+                missing_artefact: "branch".to_string(),
+            });
+        }
+        Ok(Self {
+            repo_root: repo_root.into(),
+            github_repo_slug: slug,
+            branch,
+        })
+    }
+
+    pub fn build_html_img_tag(
+        &self,
+        relative_path: &str,
+        alt_text: &str,
+    ) -> Result<String, DomainViolation> {
+        let normalized = Self::normalize_relative_path(relative_path)?;
+        let alt = alt_text.trim().replace('"', "");
+        let tag = format!(
+            "<img src=\"https://github.com/{}/blob/{}/{}?raw=true\" alt=\"{}\" width=\"100%\" />",
+            self.github_repo_slug, self.branch, normalized, alt
+        );
+        VisualEvidenceGuard::validate_screenshot_html_tag(&tag)?;
+        Ok(tag)
+    }
+
+    pub fn bundle_directory(
+        &self,
+        cycle_id: &str,
+        evidence_relative_dir: &str,
+    ) -> Result<VisualEvidenceManifest, DomainViolation> {
+        let normalized_dir = Self::normalize_relative_path(evidence_relative_dir)?;
+        let full_dir = self.repo_root.join(&normalized_dir);
+        if !full_dir.exists() {
+            return VisualEvidenceManifest::new(cycle_id, Vec::new());
+        }
+        if !full_dir.is_dir() {
+            return Err(DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "visual_evidence_bundler".to_string(),
+                details: format!("Evidence path is not a directory: '{normalized_dir}'"),
+            });
+        }
+
+        let mut file_names = Vec::new();
+        let entries =
+            fs::read_dir(&full_dir).map_err(|e| DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "visual_evidence_bundler".to_string(),
+                details: format!("Failed to read evidence directory '{normalized_dir}': {e}"),
+            })?;
+
+        for entry_res in entries {
+            let entry = entry_res.map_err(|e| DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "visual_evidence_bundler".to_string(),
+                details: format!("Failed to inspect directory entry: {e}"),
+            })?;
+            let path = entry.path();
+            if path.is_file()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && VisualEvidenceGuard::is_image_extension(name)
+            {
+                file_names.push(name.to_string());
+            }
+        }
+        file_names.sort();
+
+        let mut artifacts = Vec::with_capacity(file_names.len());
+        for name in file_names {
+            let file_path = full_dir.join(&name);
+            let bytes =
+                fs::read(&file_path).map_err(|e| DomainViolation::InfrastructureBoundaryFault {
+                    subsystem: "visual_evidence_bundler".to_string(),
+                    details: format!("Failed to read visual evidence '{name}': {e}"),
+                })?;
+            let digest = blake3::hash(&bytes).to_hex().to_string();
+            let rel_path = format!("{normalized_dir}/{name}");
+            let scenario = Path::new(&name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("visual-evidence")
+                .replace(['-', '_'], " ");
+            let html_tag = self.build_html_img_tag(&rel_path, &scenario)?;
+            artifacts.push(VisualArtifactEntry::new(
+                rel_path, scenario, digest, html_tag,
+            )?);
+        }
+
+        VisualEvidenceManifest::new(cycle_id, artifacts)
+    }
+
+    fn normalize_relative_path(raw: &str) -> Result<String, DomainViolation> {
+        let trimmed = raw.trim().trim_start_matches("./").trim_end_matches('/');
+        if trimmed.is_empty()
+            || trimmed.starts_with('/')
+            || trimmed.starts_with('\\')
+            || trimmed.contains("..")
+        {
+            return Err(DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "visual_evidence_bundler".to_string(),
+                details: format!("Unsafe or empty relative path: '{raw}'"),
+            });
+        }
+        Ok(trimmed.replace('\\', "/"))
     }
 }
 
@@ -234,4 +367,64 @@ mod tests {
             r#"<img src="https://github.com/org/repo/blob/develop/evidence/shot.png" />"#;
         assert!(VisualEvidenceGuard::validate_screenshot_html_tag(missing_raw_query).is_err());
     }
+}
+
+#[test]
+fn test_task_003_red_phase_contract() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bundler = VisualEvidenceManifestBundler::new(dir.path(), "org/trustkit", "develop")
+        .expect("valid bundler");
+
+    // 1. Missing directory yields EMPTY_VISUAL_EVIDENCE manifest
+    let empty_manifest = bundler
+        .bundle_directory(
+            "issue-63-202611301414",
+            "docs/specs/issue-63-202611301414/evidences",
+        )
+        .expect("empty manifest");
+    assert!(empty_manifest.is_empty());
+    assert_eq!(empty_manifest.variant_label(), "EMPTY_VISUAL_EVIDENCE");
+    assert!(!empty_manifest.to_json().contains("null"));
+
+    // 2. Populated directory produces deterministic sorted manifest with BLAKE3 and ?raw=true tags
+    let evidence_rel = "docs/specs/issue-63-202611301414/evidences";
+    let evidence_dir = dir.path().join(evidence_rel);
+    fs::create_dir_all(&evidence_dir).expect("create evidence dir");
+    fs::write(
+        evidence_dir.join("02-dashboard.png"),
+        b"png-bytes-dashboard",
+    )
+    .expect("write 02");
+    fs::write(evidence_dir.join("01-login.png"), b"png-bytes-login").expect("write 01");
+    fs::write(evidence_dir.join("notes.txt"), b"ignored-non-image").expect("write notes");
+
+    let populated = bundler
+        .bundle_directory("issue-63-202611301414", evidence_rel)
+        .expect("populated manifest");
+    assert_eq!(populated.variant_label(), "POPULATED");
+    assert_eq!(populated.entries.len(), 2);
+    assert_eq!(
+        populated.entries[0].relative_path,
+        "docs/specs/issue-63-202611301414/evidences/01-login.png"
+    );
+    assert_eq!(populated.entries[0].gherkin_scenario, "01 login");
+    assert_eq!(
+        populated.entries[0].blake3_digest,
+        blake3::hash(b"png-bytes-login").to_hex().to_string()
+    );
+    assert!(populated.entries[0].html_img_tag.contains("https://github.com/org/trustkit/blob/develop/docs/specs/issue-63-202611301414/evidences/01-login.png?raw=true"));
+    assert!(
+        VisualEvidenceGuard::validate_screenshot_html_tag(&populated.entries[0].html_img_tag)
+            .is_ok()
+    );
+
+    let gallery = populated.to_markdown_gallery();
+    assert!(gallery.contains("01 login"));
+    assert!(gallery.contains("02 dashboard"));
+    assert!(!populated.to_json().contains("null"));
+
+    // 3. Reject invalid bundler arguments and path traversal
+    assert!(VisualEvidenceManifestBundler::new(dir.path(), "invalid-slug", "main").is_err());
+    assert!(VisualEvidenceManifestBundler::new(dir.path(), "org/repo", "").is_err());
+    assert!(bundler.bundle_directory("issue-63", "../escape").is_err());
 }
