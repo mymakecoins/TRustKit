@@ -3,6 +3,7 @@
 // Constitutional Principle II: Absolute Prohibition of NULL & Special Cases.
 // Constitutional Principle VI: Focused Modular Clean Code (< 250 LOC).
 
+pub use crate::blast_radius_entities::*;
 pub use crate::module_depth_entities::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
