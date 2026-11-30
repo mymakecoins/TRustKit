@@ -98,22 +98,24 @@ For 100% autonomous execution of the entire SDD lifecycle (Gates 0 to 6) from a 
 - **Automatic Task Atomization (Gate 3):** Decomposes the Traceability Matrix (`spec.md`) or remote issue body (`IssueBodyAtomizer`) into atomic tasks `tasks/TASK-NNN.md` on disk and SQLite WAL when the directory is not present.
 - **Empty Task Backlog Circuit Breaker (`EmptyTaskBacklogFault`):** Halts Gate 4 transition immediately with POSIX exit code 1 if a specification yields zero actionable tasks.
 - **Compilable RED Test Scaffolding (`RedTestScaffolder`):** Synthesizes compilable RED test suites in worktrees, preventing zero-filtered runs (`ZeroFilteredTestsFault`) and distinguishing syntax/compilation faults from true domain assertion failures (`CompilationFailureInRedPhaseFault`).
-- **Builder Agent Dispatcher:** Dispatches builder agents (`--agent-cmd`) between RED and GREEN phases under isolated `CARGO_TARGET_DIR`, deterministically compiling a 3-Section Pre-Sliced Task Context Brief (`TaskContextBrief` via `TaskBriefCompiler` and `TaskNeighborhoodSlicer`, ephemerally materialized in `TASK_BRIEF.md` / `TRUSTKIT_BRIEF_FILE` and cleaned up prior to merge) and passing full task context (`TRUSTKIT_PROMPT`, `TRUSTKIT_TASK_ID`, `TRUSTKIT_SPEC_FILE`, `TRUSTKIT_TARGET_TEST_FILE`, `TRUSTKIT_EXPECTED_FILES` and `{task_id}`/`{spec_file}` templates) without ever rewriting RED tests. Supports bare `--agent-cmd` (auto-detecting `claude`, `gemini`, or `codex` in `PATH`), CLI name (`--agent-cmd claude|gemini|codex`), or custom commands; omitting `--agent-cmd` prints an explicit warning and requires interactive confirmation (aborting in `--json`/non-TTY mode).
+- **Builder Agent Dispatcher & Multi-Model Consensus:** Dispatches builder agents (`--agent-cmd`) between RED and GREEN phases under isolated `CARGO_TARGET_DIR`, deterministically compiling a 3-Section Pre-Sliced Task Context Brief (`TaskContextBrief` via `TaskBriefCompiler` and `TaskNeighborhoodSlicer`, ephemerally materialized in `TASK_BRIEF.md` / `TRUSTKIT_BRIEF_FILE` and cleaned up prior to merge) and passing full task context (`TRUSTKIT_PROMPT`, `TRUSTKIT_TASK_ID`, `TRUSTKIT_SPEC_FILE`, `TRUSTKIT_TARGET_TEST_FILE`, `TRUSTKIT_EXPECTED_FILES` and `{task_id}`/`{spec_file}` templates) without ever rewriting RED tests. Supports bare `--agent-cmd` (auto-detecting `agy`, `claude`, `gemini`, or `codex` in `PATH`), CLI name (`--agent-cmd agy|claude|gemini|codex`), or custom commands; with `--reviewer-agents` (e.g. `gemini,codex`), invokes the heterogeneous consensus jury (`CrossVendorConsensusPolicy`) at Gates 4 and 5.
+- **StatefulWorktreeSandbox:** Deterministic isolation of ephemeral ports (`TRUSTKIT_WT_APP_PORT`, `TRUSTKIT_WT_DB_PORT`, `TRUSTKIT_WT_INDEX`), local `.env.trustkit` file, and ephemeral per-worktree databases with automatic teardown on merge.
+- **Blast Radius Tiered Governance (`BlastRadiusClassifier`):** Computes the architectural impact radius of the diff against the AST graph to calibrate Gate 4, 5, and 6 verification rigor.
 - **Safe Accumulative Merging (`SafeWorktreeMerge`):** Merges concurrent tasks in the wave cleanly without destructive `git branch -f`, preserving all commit histories.
 
 ```bash
 # Execute full deterministic cycle on a Feature (auto-plans Milestone if needed and auto-detects agent)
-tk auto --feature M01-F01 --agent-cmd [--target develop] [--runtime auto|pty|native] [--json]
-trustkit auto --feature M01-F01 --agent-cmd claude [--target develop] [--runtime auto|pty|native] [--json]
+tk auto --feature M01-F01 --agent-cmd [--reviewer-agents gemini,codex] [--target develop] [--runtime auto|pty|native] [--json]
+trustkit auto --feature M01-F01 --agent-cmd claude [--reviewer-agents gemini,codex] [--target develop] [--runtime auto|pty|native] [--json]
 
 # Execute all pending Features of a Milestone sequentially
 tk auto --milestone M01 --target develop --agent-cmd [--runtime auto|pty|native] [--json]
 
 # Execute full deterministic cycle from a remote GitHub issue (high-throughput multi-collaborator teams)
-trustkit auto --issue <ISSUE_ID> --agent-cmd [--target develop] [--runtime auto|pty|native] [--json]
+trustkit auto --issue <ISSUE_ID> --agent-cmd [--reviewer-agents gemini,codex] [--target develop] [--runtime auto|pty|native] [--json]
 
 # Execute full deterministic cycle from a local specification file (--spec or --specs alias)
-trustkit auto --spec <SPEC_PATH> --agent-cmd [--target develop] [--runtime auto|pty|native] [--json]
+trustkit auto --spec <SPEC_PATH> --agent-cmd [--reviewer-agents gemini,codex] [--target develop] [--runtime auto|pty|native] [--json]
 tk auto --specs <SPEC_PATH> --agent-cmd [--target develop] [--runtime auto|pty|native] [--json]
 ```
 
@@ -171,14 +173,17 @@ trustkit spec init --from-prd <PRD_PATH> [--name <SLUG>] [--json]
 trustkit spec lock [--spec <SPEC_PATH>] [--json]
 ```
 
-### Gate 3: Atomic Tasks & DAG Wave Planning
-Validates atomic task files (`tasks/TASK-NNN.md`), inspects topological coupling and God Nodes, constructs the Directed Acyclic Graph (DAG), and calculates parallel execution waves:
+### Gate 3: Atomic Tasks, DAG Wave Planning, and Kanban Board
+Validates atomic task files (`tasks/TASK-NNN.md`), inspects topological coupling and God Nodes, constructs the Directed Acyclic Graph (DAG), calculates parallel execution waves, and tracks execution via the real-time wave kanban board daemon (`trustkit board`):
 ```bash
 trustkit wave plan [--json]
+trustkit board up [--json]
+trustkit board status [--json]
+trustkit board down [--json]
 ```
 
 ### Gate 4: Git Worktree Execution, Terminal Multiplexing, and Strict TDD
-Executes tasks in parallel across isolated worktrees, orchestrates interactive builder agents via pseudoterminals (PTY multiplexer or native fallback), enforces strict TDD compliance (`RED -> GREEN`), and integrates multi-angle semantic code review into the `REFACTOR` phase:
+Executes tasks in parallel across isolated worktrees (`StatefulWorktreeSandbox` with `.env.trustkit`, ephemeral ports `TRUSTKIT_WT_APP_PORT`/`TRUSTKIT_WT_DB_PORT`/`TRUSTKIT_WT_INDEX`, and isolated databases), orchestrates interactive builder agents via pseudoterminals (PTY multiplexer or native fallback), enforces strict TDD compliance (`RED -> GREEN`, including sanitized incident fixtures at the AST layer), and integrates multi-angle semantic code review and unslop simplification (`simplify`) into the `REFACTOR` phase:
 - Fork-free integration with PTY multiplexer: communication over OpenRPC JSON-RPC 2.0 via Unix Domain Sockets for headless PTY control and persistent background agent sessions.
 - Native OSC 7501 telemetry: deterministic emission of operational states (`working`, `blocked`, `done`, `error`) and execution progress compatible with Ghostty VT parsers.
 - Terminal buffer sanitizer: strips residual ANSI sequences, enforces zero emojis (Principle VII), purges AI authoring trailers, and automatically redacts secrets.
@@ -194,17 +199,20 @@ trustkit task test <TASK_ID> --phase red [--json]
 # Record mandatory GREEN phase (proven test success after implementation)
 trustkit task test <TASK_ID> --phase green [--json]
 
-# Run multi-angle semantic code review in the REFACTOR phase (low, medium, high, max)
-trustkit task review <TASK_ID> [--effort medium] [--json]
+# Deterministic anti-slop, AST deduplication, and shallow module depth audit (Gate 4 Refactor)
+trustkit task simplify <TASK_ID> [--path <PATH>] [--json]
+
+# Run multi-angle semantic code review in the REFACTOR phase (with multi-model consensus jury)
+trustkit task review <TASK_ID> [--effort medium] [--reviewer-agents gemini,codex] [--json]
 
 # Complete and homologate the atomic task (optionally triggering inline code-review)
 trustkit task complete <TASK_ID> [--code-review medium] [--json]
 ```
 
-### Gate 5: Gauntlet Loop V2 and Optional Security Review
-Two-layer verification pipeline protecting the repository against regressions and invariant violations, paired with an optional user-governed application security diff review (`security-review`):
+### Gate 5: Gauntlet Loop V2, Multi-Model Consensus, and Visual Evidence
+Two-layer verification pipeline protecting the repository against regressions and invariant violations, paired with an optional application security diff review (`security-review`), heterogeneous consensus jury (`CrossVendorConsensusPolicy`), Blast Radius classifier, and BLAKE3 visual evidence bundler:
 - Layer 0 (Native Microsecond AST Audit): anti-cheat test assertion checks, syntactic integrity, zero emojis, zero AI trailers, and detection of forbidden `any` or `raw.githubusercontent` patterns.
-- Layer 1 (Concurrent Critic Swarm): release build verification, linter analysis, Playwright E2E suites, and domain/contract critics.
+- Layer 1 (Concurrent Critic Swarm): release build verification, linter analysis, Playwright E2E suites, and domain/contract critics, with a BLAKE3-sealed visual evidence manifest and verification playbook checks in `.trustkit/wiki/verification/`.
 - Optional AppSec Layer (`security-review`): branch diff security analysis targeting high-confidence exploitable vulnerabilities (`>= 8/10`) with anti-false-positive filtering. Controlled via CLI flags (`--security-review` or `--skip-security-review`), interactive TTY prompt (`[s/N]`, default `N`), or declarative policy in `trustkit.toml`.
 - Circuit Breaker: automatic execution halt tripped after 5 consecutive Gauntlet rejections.
 
@@ -212,8 +220,8 @@ Two-layer verification pipeline protecting the repository against regressions an
 # Run Layer 0 AST and static syntax audit
 trustkit gauntlet ast-audit [--json]
 
-# Full Gauntlet execution (prompts [s/N] on interactive TTY when applicable)
-trustkit gauntlet run [--json]
+# Full Gauntlet execution (with multi-model jury and [s/N] TTY prompt when applicable)
+trustkit gauntlet run [--reviewer-agents gemini,codex] [--json]
 
 # Explicitly force or skip the specialized branch diff security review
 trustkit gauntlet run --security-review [--json]
@@ -230,6 +238,10 @@ Optional declarative configuration in `trustkit.toml`:
 security_review_mode = "prompt"
 min_confidence_threshold = 8
 
+[governance.consensus]
+reviewer_agents = ["gemini", "codex"]
+enforce_heterogeneous_vendors = true
+
 [harness.execution]
 # Tool economy: compilation caching (ToolCachingPolicy) and batching (BatchExecutionConfig)
 # Cache backends: "auto", "sccache", "shared-target", "disabled"
@@ -244,13 +256,16 @@ max_batch_size = 8
 ```
 The `trustkit doctor` (`tk doctor`) command detects local `sccache` availability (`RUSTC_WRAPPER=sccache` or `shared_target_dir` fallback), guides installation via `cargo install sccache` if absent, and `HarnessRetroEngine` quantifies cache reuse rate and average cycle time in the Gate 6 retrospective.
 
-### Gate 6: Certification, Merge, and Pull Request
-Consolidates verification evidence into `gauntlet-report.md` (recording the security review status or allowing on-demand execution if skipped at Gate 5), performs a deterministic merge into the target branch, and opens a Pull Request upon explicit command:
+### Gate 6: Certification, Cycle Closure, and Pull Request
+Consolidates verification evidence into `gauntlet-report.md` (recording the security review status or allowing on-demand execution if skipped at Gate 5), closes the SDD cycle (`trustkit close`, transitioning the issue to `ReadyForTest`) or performs a deterministic merge, and opens a Pull Request upon explicit command:
 ```bash
 # Certify session and compile final report (supports security-review flags)
 trustkit done [--security-review | --skip-security-review] [--json]
 
-# Perform deterministic merge into target branch
+# Close active SDD cycle and transition issue to ReadyForTest
+trustkit close [--json]
+
+# Perform deterministic merge into target branch (DEPRECATED: use 'trustkit close')
 trustkit merge --target develop [--json]
 
 # Open Pull Request (strictly upon human authorization)
@@ -287,8 +302,14 @@ TRustKit's persistent memory subsystem manages a structured Markdown wiki with Y
   # List all documents in persistent memory
   trustkit memory list [--json]
 
-  # Rebuild entire FTS5 index from markdown files on disk
-  trustkit memory reindex [--json]
+  # Rebuild entire FTS5 index and wikilink graph from .trustkit/wiki/
+  trustkit memory rebuild [--json]
+
+  # Manage ubiquitous domain glossary terms in .trustkit/wiki/glossary.md
+  trustkit memory glossary [--json]
+
+  # Evaluate architectural decision proposal against 3-criteria filter
+  trustkit memory adr-check [--json]
   ```
 
 ---

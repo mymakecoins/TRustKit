@@ -306,8 +306,8 @@ Valida as tarefas atomicas em `tasks/TASK-NNN.md` e organiza a ordem de execucao
 tk wave plan
 ```
 
-#### Inspecao Passiva da Hierarquia de Ondas (`tk wave view`)
-Para inspecionar as tarefas agrupadas por onda sem recalcular o planejamento nem alterar estado:
+#### Inspecao Passiva da Hierarquia de Ondas (`tk wave view`) e Kanban Board (`tk board`)
+Para inspecionar as tarefas agrupadas por onda sem recalcular o planejamento nem alterar estado, ou gerenciar o daemon de kanban em tempo real:
 
 ```bash
 # Inspecao visual formatada no terminal:
@@ -315,11 +315,16 @@ tk wave view
 
 # Exportacao JSON deterministica livre de nulos:
 tk wave view --json
+
+# Daemon de Kanban Board das ondas em tempo real:
+tk board up
+tk board status
+tk board down
 ```
 
 ### 3.4 Tarefa 4: Execucao Paralela, Worktrees, TDD e Dual-Axis Review (Gate 4)
 
-Implementa cada tarefa em arvores isoladas, com notificacao estruturada de criacao, exigencia de comprovacao de falha (RED), revisao em dois eixos (Dual-Axis) e blindagem estrita de commit.
+Implementa cada tarefa em arvores isoladas (`StatefulWorktreeSandbox` com `.env.trustkit`, portas efemeras `TRUSTKIT_WT_APP_PORT`/`TRUSTKIT_WT_DB_PORT`/`TRUSTKIT_WT_INDEX` e bancos isolados), com notificacao estruturada de criacao, exigencia de comprovacao de falha (RED, incluindo fixtures sanitizadas de incidentes na camada AST), desinchamento (`simplify`), revisao em dois eixos (Dual-Axis com suporte a juri multi-modelo) e blindagem estrita de commit.
 
 #### Passo 1: Despachar a onda de trabalho
 ```bash
@@ -345,10 +350,14 @@ tk task test TASK-001 --phase red
 tk task test TASK-001 --phase green
 ```
 
-#### Passo 4: Realizar a Revisao de Codigo em Dois Eixos (Dual-Axis Review - Fase REFACTOR)
+#### Passo 4: Desinchamento (`simplify`) e Revisao de Codigo em Dois Eixos (Fase REFACTOR)
 ```bash
-# Audita Eixo 1 (Scope Creep & Spec Compliance) e Eixo 2 (Fowler Smells via AST)
-tk task review TASK-001 --effort medium
+# Audita anti-slop, deduplicacao contra o grafo AST e profundidade de modulos:
+tk task simplify TASK-001 [--path <CAMINHO>]
+
+# Audita Eixo 1 (Scope Creep & Spec Compliance) e Eixo 2 (Fowler Smells via AST),
+# opcionalmente com juri de consenso multi-modelo heterogeneo:
+tk task review TASK-001 --effort medium [--reviewer-agents gemini,codex]
 ```
 
 Saida formatada:
@@ -389,10 +398,14 @@ Auditoria profunda dividida em duas camadas deterministas:
 tk gauntlet ast-audit
 ```
 
-#### Passo 2: Disparar o Gauntlet Completo e Testes E2E (Camada 1)
+#### Passo 2: Disparar o Gauntlet Completo, Consenso Multi-Modelo e Testes E2E (Camada 1)
+O Gate 5 aplica governanca escalonada pelo `BlastRadiusClassifier` (via grafo AST), exige playbooks de verificacao em `.trustkit/wiki/verification/` com manifesto selado BLAKE3 de evidencias visuais e suporta juri heterogeneo (`CrossVendorConsensusPolicy` via `--reviewer-agents` ou `[governance.consensus]` em `trustkit.toml`):
 ```bash
 # Execucao interativa padrao:
 tk gauntlet run
+
+# Execucao com juri de consenso multi-modelo heterogeneo:
+tk gauntlet run --reviewer-agents gemini,codex
 
 # Ou forcando explicitamente a revisao de seguranca do diff:
 tk gauntlet run --security-review
@@ -507,9 +520,9 @@ tk features list --milestone M01
 tk features inspect M01-F01
 tk auto --feature M01-F01 --target develop --agent-cmd
 
-# Execucao autonoma direta (auto-planeja Milestone/Feature se necessario e escolhe claude/gemini/codex):
-tk auto --feature M01-F01 --agent-cmd
-tk auto --feature M01-F01 --agent-cmd claude
+# Execucao autonoma direta (auto-planeja Milestone/Feature se necessario e escolhe agy/claude/gemini/codex):
+tk auto --feature M01-F01 --agent-cmd [--reviewer-agents gemini,codex]
+tk auto --feature M01-F01 --agent-cmd claude [--reviewer-agents gemini,codex]
 
 # Execucao em lote de todas as Features pendentes de um Milestone:
 tk auto --milestone M01 --target develop --agent-cmd

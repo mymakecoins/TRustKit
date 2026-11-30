@@ -1056,14 +1056,19 @@ tk spec lint</code></pre>
 
         <div class="code-container">
           <div class="code-header">
-            <span>Inspecionar Ondas e Status de Tarefas (Inspecao Passiva: tk wave view)</span>
+            <span>Inspecionar Ondas (tk wave view) e Kanban Board em Tempo Real (tk board)</span>
             <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
           </div>
           <pre><code># Inspecao visual formatada no terminal
 tk wave view
 
 # Ou exportacao JSON deterministica estritamente livre de null:
-tk wave view --json</code></pre>
+tk wave view --json
+
+# Daemon de Kanban Board das ondas em tempo real:
+tk board up
+tk board status
+tk board down</code></pre>
         </div>
         <p>
           O comando <code>wave view</code> consulta deterministicamente o ciclo ativo e suas tarefas persistidas sem reprocessar o planejamento,
@@ -1073,8 +1078,8 @@ tk wave view --json</code></pre>
 
       <!-- Gate 4 -->
       <div id="gate-4">
-        <h3>Gate 4: Execucao em Git Worktrees, TDD Mecanico e Dual-Axis Review</h3>
-        <p>Implementa cada tarefa em arvores isoladas, com notificacao estruturada de criacao, exigencia de comprovacao de falha (RED) e revisao de codigo em dois eixos.</p>
+        <h3>Gate 4: Execucao em Git Worktrees (StatefulWorktreeSandbox), TDD Mecanico e Dual-Axis Review</h3>
+        <p>Implementa cada tarefa em arvores isoladas (<code>StatefulWorktreeSandbox</code> com <code>.env.trustkit</code>, portas efemeras <code>TRUSTKIT_WT_APP_PORT</code>/<code>TRUSTKIT_WT_DB_PORT</code>/<code>TRUSTKIT_WT_INDEX</code> e bancos isolados), com notificacao estruturada de criacao, exigencia de comprovacao de falha (RED, incluindo fixtures sanitizadas de incidentes na camada AST), desinchamento (<code>simplify</code>) e revisao de codigo em dois eixos.</p>
 
         <div class="code-container">
           <div class="code-header">
@@ -1111,11 +1116,14 @@ tk task test TASK-001 --phase red</code></pre>
 
         <div class="code-container">
           <div class="code-header">
-            <span>4. Revisao de Codigo em Dois Eixos (Dual-Axis Review - Fase REFACTOR)</span>
+            <span>4. Desinchamento (simplify) e Revisao em Dois Eixos (Fase REFACTOR)</span>
             <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
           </div>
-          <pre><code># Avalia Eixo 1 (Scope Creep & Spec Compliance) e Eixo 2 (Fowler Smells via AST)
-tk task review TASK-001 --effort medium</code></pre>
+          <pre><code># Audita anti-slop, deduplicacao contra o grafo AST e profundidade de modulos
+tk task simplify TASK-001 [--path &lt;CAMINHO&gt;]
+
+# Avalia Eixo 1 (Scope Creep &amp; Spec Compliance) e Eixo 2 (Fowler Smells via AST)
+tk task review TASK-001 --effort medium [--reviewer-agents gemini,codex]</code></pre>
         </div>
 
         <div class="code-container">
@@ -1149,8 +1157,8 @@ tk task complete TASK-001</code></pre>
 
       <!-- Gate 5 -->
       <div id="gate-5">
-        <h3>Gate 5: Gauntlet Loop V2 e Auditoria de Seguranca</h3>
-        <p>Auditoria profunda dividida em duas camadas deterministas: Camada 0 sintatica via AST em microssegundos e Camada 1 com swarm de criticos e Playwright.</p>
+        <h3>Gate 5: Gauntlet Loop V2, Consenso Multi-Modelo e Evidencias Visuais</h3>
+        <p>Auditoria profunda dividida em duas camadas deterministas: Camada 0 sintatica via AST em microssegundos e Camada 1 com swarm de criticos, Playwright, governanca escalonada por <code>BlastRadiusClassifier</code>, playbooks em <code>.trustkit/wiki/verification/</code> com manifesto selado BLAKE3 de evidencias visuais e juri heterogeneo (<code>CrossVendorConsensusPolicy</code>).</p>
 
         <div class="code-container">
           <div class="code-header">
@@ -1163,11 +1171,14 @@ tk gauntlet ast-audit</code></pre>
 
         <div class="code-container">
           <div class="code-header">
-            <span>Camada 1: Gauntlet Swarm, Playwright E2E e Security Review</span>
+            <span>Camada 1: Gauntlet Swarm, Consenso Multi-Modelo, Playwright E2E e Security Review</span>
             <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
           </div>
           <pre><code># Execucao padrao com pergunta interativa de seguranca
 tk gauntlet run
+
+# Execucao com juri de consenso multi-modelo heterogeneo
+tk gauntlet run --reviewer-agents gemini,codex
 
 # Ou forcando explicitamente a revisao de seguranca do diff
 tk gauntlet run --security-review
@@ -1378,8 +1389,8 @@ tk pr --target develop</code></pre>
           <li><strong>Gate 1 (Spec Lint):</strong> Valida o linter nativo AST em microssegundos (sem emojis, Gherkin e matriz fechada).</li>
           <li><strong>Gate 2 (Spec Lock):</strong> Sela a especificacao congelada com hash BLAKE3 criptografico.</li>
           <li><strong>Gate 3 (Wave Plan &amp; Atomizacao):</strong> Atomiza deterministicamente a especificacao se <code>tasks/</code> nao existir, dispara o disjuntor <code>EmptyTaskBacklogFault</code> se houver zero tarefas e calcula as ondas DAG.</li>
-          <li><strong>Gate 4 (Multi-Wave TDD Loop &amp; Builder Dispatch):</strong> Sintetiza testes RED compilaveis, bloqueia filtros vazios (<code>ZeroFilteredTestsFault</code>) e erros de compilacao mascarados na fase RED (<code>CompilationFailureInRedPhaseFault</code>), compila o Dossie de Contexto Pre-Fatiado em 3 Secoes (<code>TaskContextBrief</code> via <code>TaskBriefCompiler</code> e <code>TaskNeighborhoodSlicer</code> em <code>TASK_BRIEF.md</code>), despacha o agente construtor (<code>--agent-cmd</code>) com contexto completo da task (<code>TRUSTKIT_PROMPT</code>, <code>TRUSTKIT_BRIEF_FILE</code>, <code>TRUSTKIT_TASK_ID</code>, <code>TRUSTKIT_SPEC_FILE</code>, <code>TRUSTKIT_TARGET_TEST_FILE</code>, <code>TRUSTKIT_EXPECTED_FILES</code> e placeholders) sem jamais reescrever testes RED. Suporta <code>--agent-cmd</code> sem valor (autodetecta <code>claude</code>, <code>gemini</code> ou <code>codex</code>), nome da CLI ou comando customizado; se omitido, alerta explicitamente e exige confirmacao.</li>
-          <li><strong>Gate 5 (Gauntlet V2):</strong> Executa auditoria Camada 0 e consolida vereditos dos criticos adversariais, de contrato, estaticos e Playwright.</li>
+          <li><strong>Gate 4 (Multi-Wave TDD Loop &amp; Builder Dispatch):</strong> Sintetiza testes RED compilaveis (incluindo fixtures sanitizadas de incidentes na camada AST), bloqueia filtros vazios (<code>ZeroFilteredTestsFault</code>) e erros de compilacao mascarados na fase RED (<code>CompilationFailureInRedPhaseFault</code>), isola worktrees via <code>StatefulWorktreeSandbox</code> (<code>.env.trustkit</code> e portas efemeras), compila o Dossie de Contexto Pre-Fatiado em 3 Secoes (<code>TaskContextBrief</code> via <code>TaskBriefCompiler</code> e <code>TaskNeighborhoodSlicer</code> em <code>TASK_BRIEF.md</code>), despacha o agente construtor (<code>--agent-cmd</code>) com contexto completo da task sem jamais reescrever testes RED, e suporta <code>task simplify</code> e juri multi-modelo (<code>--reviewer-agents</code>). Suporta <code>--agent-cmd</code> sem valor (autodetecta <code>agy</code>, <code>claude</code>, <code>gemini</code> ou <code>codex</code>), nome da CLI ou comando customizado.</li>
+          <li><strong>Gate 5 (Gauntlet V2 &amp; Consenso):</strong> Executa auditoria Camada 0, aplica rigor escalonado por <code>BlastRadiusClassifier</code>, valida playbooks de verificacao com manifesto BLAKE3 de evidencias visuais e consolida vereditos dos criticos e do juri heterogeneo (<code>CrossVendorConsensusPolicy</code>).</li>
           <li><strong>Gate 6 (Certify &amp; Close):</strong> Emite <code>gauntlet-report.md</code>, atualiza o card para <code>ReadyForTest</code> e realiza o fechamento formal via <code>close</code>.</li>
         </ul>
 

@@ -159,13 +159,14 @@ Para execucoes completamente desatendidas, o TRustKit disponibiliza o comando un
 - **Atomizacao Automatica (Gate 3):** Se o diretorio `tasks/` nao existir, o motor extrai da Matriz de Rastreabilidade (`spec.md`) ou da issue remota (`IssueBodyAtomizer`) as tarefas `tasks/TASK-NNN.md` no disco e no SQLite WAL.
 - **Circuit Breaker contra Ciclo Vazio (`EmptyTaskBacklogFault`):** Aborta a transicao para o Gate 4 com exit code 1 caso a especificacao resulte em zero tarefas executaveis.
 - **Scaffolding de Teste RED (`RedTestScaffolder`):** Sintetiza esqueletos de teste compilaveis na worktree, rejeitando filtros vazios (`ZeroFilteredTestsFault`) e mascaramento de erros de compilacao (`CompilationFailureInRedPhaseFault`).
-- **Builder Agent Dispatcher:** Despacha agentes construtores (`--agent-cmd`) entre as fases RED e GREEN com isolamento de `CARGO_TARGET_DIR`, compilando deterministicamente o Dossie de Contexto Pre-Fatiado em 3 Secoes (`TaskContextBrief` via `TaskBriefCompiler` e `TaskNeighborhoodSlicer`, materializado de forma efemera em `TASK_BRIEF.md` / `TRUSTKIT_BRIEF_FILE`) e passando o contexto completo da task (`TRUSTKIT_PROMPT`, `TRUSTKIT_TASK_ID`, `TRUSTKIT_SPEC_FILE`, `TRUSTKIT_TARGET_TEST_FILE`, `TRUSTKIT_EXPECTED_FILES` e placeholders `{task_id}`, `{spec_file}`, etc.) sem jamais reescrever testes RED. Suporta `--agent-cmd` sem valor (autodetecta `claude`, `gemini` ou `codex` no `PATH`), nome da CLI (`claude`, `gemini`, `codex`) ou comando customizado; se omitido, emite alerta explicito e pede confirmacao interativa (abortando em modo `--json`/nao interativo).
+- **Builder Agent Dispatcher & Consenso Multi-Modelo:** Despacha agentes construtores (`--agent-cmd`) entre as fases RED e GREEN com isolamento de `CARGO_TARGET_DIR`, compilando deterministicamente o Dossie de Contexto Pre-Fatiado em 3 Secoes (`TaskContextBrief` via `TaskBriefCompiler` e `TaskNeighborhoodSlicer`, materializado de forma efemera em `TASK_BRIEF.md` / `TRUSTKIT_BRIEF_FILE`) e passando o contexto completo da task (`TRUSTKIT_PROMPT`, `TRUSTKIT_TASK_ID`, `TRUSTKIT_SPEC_FILE`, `TRUSTKIT_TARGET_TEST_FILE`, `TRUSTKIT_EXPECTED_FILES` e placeholders `{task_id}`, `{spec_file}`, etc.) sem jamais reescrever testes RED. Suporta `--agent-cmd` sem valor (autodetecta `agy`, `claude`, `gemini` ou `codex` no `PATH`), nome da CLI (`agy`, `claude`, `gemini`, `codex`) ou comando customizado; com `--reviewer-agents` (ex: `gemini,codex`), aciona o juri de consenso heterogeneo (`CrossVendorConsensusPolicy`).
+- **StatefulWorktreeSandbox & Blast Radius:** Isola portas efemeras (`TRUSTKIT_WT_APP_PORT`, `TRUSTKIT_WT_DB_PORT`, `TRUSTKIT_WT_INDEX`), `.env.trustkit` e bancos por worktree, e aplica governanca escalonada pelo `BlastRadiusClassifier` via grafo AST.
 - **Merge Acumulativo Seguro (`SafeWorktreeMerge`):** Integra tarefas concorrentes da mesma onda sem executar `git branch -f` destrutivo, preservando todo o historico de commits.
 
 ```bash
 # Execucao autonoma sobre uma Feature (auto-planeja Milestone se necessario e autodetecta agente)
-tk auto --feature M01-F01 --agent-cmd --target develop
-trustkit auto --feature M01-F01 --agent-cmd claude --target develop
+tk auto --feature M01-F01 --agent-cmd [--reviewer-agents gemini,codex] --target develop
+trustkit auto --feature M01-F01 --agent-cmd claude [--reviewer-agents gemini,codex] --target develop
 
 # Execucao autonoma sequencial de todas as Features pendentes de um Milestone
 tk auto --milestone M01 --target develop --agent-cmd
@@ -210,18 +211,21 @@ Aplica o selo de inviolabilidade BLAKE3 na especificacao e registra o estado con
 trustkit spec lock --spec docs/specs/042-feature/spec.md
 ```
 
-### Gate 3: Decomposicao Atomica e Planejamento de Ondas (`trustkit wave plan`)
+### Gate 3: Decomposicao Atomica, Ondas (`trustkit wave plan`) e Board (`trustkit board`)
 
-Analisa as definicoes de tarefas em `tasks/TASK-NNN.md`, constroi o grafo direcionado aciclico (DAG) via `petgraph`, detecta possiveis conflitos de arquivos e gera as ondas topologicas:
+Analisa as definicoes de tarefas em `tasks/TASK-NNN.md`, constroi o grafo direcionado aciclico (DAG) via `petgraph`, detecta possiveis conflitos de arquivos, gera as ondas topologicas e gerencia o daemon de kanban em tempo real:
 
 ```bash
 trustkit wave plan
 trustkit wave plan --json
+trustkit board up
+trustkit board status
+trustkit board down
 ```
 
 ### Gate 4: Execucao Isolada em Git Worktrees e TDD Estrito
 
-O Gate 4 despacha as tarefas em arvores de trabalho efemeras, monitora agentes construtores e fiscaliza o ciclo TDD:
+O Gate 4 despacha as tarefas em arvores de trabalho efemeras (`StatefulWorktreeSandbox` com `.env.trustkit`, portas efemeras `TRUSTKIT_WT_APP_PORT`/`TRUSTKIT_WT_DB_PORT`/`TRUSTKIT_WT_INDEX` e bancos isolados), monitora agentes construtores, fiscaliza o ciclo TDD (com suporte a fixtures sanitizadas de incidentes na camada AST) e audita desinchamento (`simplify`) e revisao multi-modelo na fase `REFACTOR`:
 
 ```bash
 # Despacha a onda de tarefas em worktrees isoladas
@@ -233,16 +237,19 @@ trustkit task test TASK-001 --phase red
 # Registro mandatorio da fase GREEN (comprovacao de sucesso apos implementacao)
 trustkit task test TASK-001 --phase green
 
-# Revisao semantica multi-angulo de codigo (Gate 4 Refactor)
-trustkit task review TASK-001 --effort medium
+# Auditoria deterministica anti-slop, deduplicacao AST e profundidade de modulo
+trustkit task simplify TASK-001 [--path <CAMINHO>]
+
+# Revisao semantica multi-angulo de codigo (com suporte a juri multi-modelo)
+trustkit task review TASK-001 --effort medium [--reviewer-agents gemini,codex]
 
 # Conclusao formal da tarefa atomica
 trustkit task complete TASK-001 --code-review medium
 ```
 
-### Gate 5: Gauntlet V2 e Invariantes de Seguranca
+### Gate 5: Gauntlet V2, Consenso Multi-Modelo e Invariantes de Seguranca
 
-Auditoria em duas camadas que protege a base de codigo antes da homologacao final:
+Auditoria em duas camadas que protege a base de codigo antes da homologacao final, com governanca escalonada por `BlastRadiusClassifier`, playbooks de verificacao em `.trustkit/wiki/verification/` + bundler BLAKE3 de evidencias visuais e juri heterogeneo (`CrossVendorConsensusPolicy` via `--reviewer-agents` ou `[governance.consensus]` em `trustkit.toml`):
 
 ```bash
 # Camada 0: Auditoria estatica AST em microssegundos (anti-cheat, emojis, trailers IA)
@@ -251,6 +258,9 @@ trustkit gauntlet ast-audit
 # Execucao do Swarm de criticos e testes E2E Playwright
 trustkit gauntlet run
 
+# Execucao com juri de consenso multi-modelo heterogeneo
+trustkit gauntlet run --reviewer-agents gemini,codex
+
 # Execucao forçando revisao de seguranca da aplicacao no diff
 trustkit gauntlet run --security-review
 
@@ -258,7 +268,7 @@ trustkit gauntlet run --security-review
 trustkit doctor
 ```
 
-### Gate 6: Certificacao, Merge e Pull Request
+### Gate 6: Certificacao, Fechamento e Pull Request
 
 Finalizacao formal do ciclo, consolidacao das evidencias e integracao controlada:
 
@@ -266,7 +276,10 @@ Finalizacao formal do ciclo, consolidacao das evidencias e integracao controlada
 # Certifica o ciclo, gera gauntlet-report.md e publica comentario na issue
 trustkit done
 
-# Merge deterministico na branch de destino
+# Fecha o ciclo SDD ativo e transiciona a issue para ReadyForTest
+trustkit close
+
+# Merge deterministico na branch de destino (DEPRECATED: prefira 'trustkit close')
 trustkit merge --target develop
 
 # Abertura de Pull Request sob demanda explicita do desenvolvedor
@@ -346,16 +359,21 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit spec lint` | Executa linter estatico na especificacao (`spec.md`). |
 | `trustkit spec lock` | Congela a especificacao com selo criptografico BLAKE3. |
 | `trustkit wave plan` | Planeja ondas topologicas de execucao a partir de tarefas atomicas. |
-| `trustkit wave run` | Despacha onda de tarefas em Git Worktrees isoladas. |
+| `trustkit wave run` | Despacha onda de tarefas em Git Worktrees isoladas (`StatefulWorktreeSandbox`). |
+| `trustkit board` | Gerencia o daemon de kanban board das ondas em tempo real (`up`, `down`, `status`). |
 | `trustkit task test` | Executa e fiscaliza fases do ciclo TDD (`--phase red` ou `green`). |
-| `trustkit task review` | Realiza revisao semantica multi-angulo do diff da tarefa. |
+| `trustkit task simplify` | Audita anti-slop, deduplicacao AST e profundidade de modulos no Gate 4. |
+| `trustkit task review` | Realiza revisao semantica multi-angulo e juri multi-modelo (`--reviewer-agents`). |
 | `trustkit task complete` | Conclui formalmente a tarefa apos comprovacao de testes. |
 | `trustkit gauntlet ast-audit` | Audita diff na Camada 0 em microssegundos contra violacoes constitucionais. |
-| `trustkit gauntlet run` | Executa a esteira completa de criticos e testes E2E do Gauntlet. |
+| `trustkit gauntlet run` | Executa a esteira completa de criticos, consenso e testes E2E do Gauntlet. |
 | `trustkit doctor` | Diagnostica falhas e status do disjuntor de seguranca. |
 | `trustkit done` | Certifica o ciclo e gera relatorio oficial de homologacao. |
-| `trustkit merge` | Executa merge deterministico na branch de destino. |
+| `trustkit close` | Fecha o ciclo SDD ativo e transiciona a issue para `ReadyForTest`. |
+| `trustkit merge` | Executa merge deterministico na branch de destino (`DEPRECATED`: use `close`). |
 | `trustkit pr` | Abre Pull Request sob demanda explicita do desenvolvedor humano. |
+| `trustkit mcp serve` | Inicia o servidor Model Context Protocol (MCP) nativo via stdio. |
+| `trustkit context slice` | Fatia contexto estrutural AST dentro do orcamento para agentes construtores. |
 | `trustkit audit security` | Executa auditoria de seguranca pre-release em 6 fases. |
 | `trustkit memory` | Gerencia notas, links e busca semantica FTS5 na memoria perene. |
 | `trustkit graph` | Analisa grafo de dependencias AST, acoplamento e saude arquitetural. |
