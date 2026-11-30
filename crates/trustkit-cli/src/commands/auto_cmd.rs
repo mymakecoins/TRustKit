@@ -338,7 +338,7 @@ fn execute_validated_with_presenter(
     {
         let board = ProjectBoardSynchronizer::new();
         let issue = board.fetch_issue_details(issue_number)?;
-        let spec_markdown = build_spec_markdown_from_issue(&issue);
+        let spec_markdown = build_spec_markdown_from_issue_in_dir(&issue, repo_dir);
         fs::write(&target_spec, spec_markdown).map_err(|e| {
             DomainViolation::InfrastructureBoundaryFault {
                 subsystem: "auto_cmd".to_string(),
@@ -715,7 +715,13 @@ fn execute_validated_with_presenter(
 }
 
 /// Builds a Gate 2/3-compatible specification markdown document from a GitHub issue.
+#[allow(dead_code)]
 fn build_spec_markdown_from_issue(issue: &GitHubIssueContent) -> String {
+    build_spec_markdown_from_issue_in_dir(issue, Path::new("."))
+}
+
+/// Builds a Gate 2/3-compatible specification markdown document from a GitHub issue using `repo_root` stack detection.
+fn build_spec_markdown_from_issue_in_dir(issue: &GitHubIssueContent, repo_root: &Path) -> String {
     let mut md = format!(
         "# Issue #{}: {}\n\n{}",
         issue.number,
@@ -741,8 +747,13 @@ fn build_spec_markdown_from_issue(issue: &GitHubIssueContent) -> String {
     let existing_drafts =
         trustkit_ast::SpecMatrixAtomizer::atomize_markdown(&md).unwrap_or_default();
     if existing_drafts.is_empty() {
-        let drafts = IssueBodyAtomizer::atomize_issue(issue.number, &issue.title, &issue.body)
-            .unwrap_or_default();
+        let drafts = IssueBodyAtomizer::atomize_issue_in_dir(
+            issue.number,
+            &issue.title,
+            &issue.body,
+            repo_root,
+        )
+        .unwrap_or_default();
         if !drafts.is_empty() {
             md.push_str("\n\n## Matriz de Rastreabilidade e Tarefas Atomicas\n\n");
             md.push_str(

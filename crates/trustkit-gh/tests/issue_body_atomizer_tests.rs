@@ -98,3 +98,41 @@ fn test_atomize_source_port_contract() {
     assert_eq!(drafts[0].task_id, "TASK-005");
     assert!(drafts[0].context_summary.contains("Issue #777"));
 }
+
+#[test]
+fn test_atomize_issue_in_node_ts_repo_uses_ts_test_extension() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("package.json"),
+        r#"{"name":"obrasmart-agent","scripts":{"test":"node --test tests/*.test.ts"}}"#,
+    )
+    .expect("write package.json");
+    std::fs::write(dir.path().join("tsconfig.json"), "{}").expect("write tsconfig.json");
+
+    let drafts = IssueBodyAtomizer::atomize_issue_in_dir(
+        1,
+        "Corrigir fluxo do agente",
+        "Descricao simples sem tabela",
+        dir.path(),
+    )
+    .expect("atomize in node/ts repo");
+
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].target_test_file, "tests/issue_1.test.ts");
+    assert_eq!(drafts[0].expected_files, vec!["tests/issue_1.test.ts"]);
+}
+
+#[test]
+fn test_atomize_issue_table_accepts_non_rust_test_extensions() {
+    let body = r#"
+| Regra | Requisito | Task | Componente | Arquivo de Teste | Evidencia |
+|---|---|---|---|---|---|
+| RN-01 | RF-01 | TASK-001 | AuthWeb | tests/auth.test.ts | EV-001.json |
+| RN-02 | RF-02 | TASK-002 | WorkerPy | tests/test_worker.py | EV-002.json |
+"#;
+    let drafts =
+        IssueBodyAtomizer::atomize_issue(12, "Multi-stack table", body).expect("atomize table");
+    assert_eq!(drafts.len(), 2);
+    assert_eq!(drafts[0].target_test_file, "tests/auth.test.ts");
+    assert_eq!(drafts[1].target_test_file, "tests/test_worker.py");
+}
