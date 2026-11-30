@@ -6,9 +6,12 @@
 // Constitutional Principle VII: Zero Emojis and Zero AI Trailers.
 
 use crate::async_supervisor::AsyncExecutionSupervisor;
+use crate::builder_agent_dispatch::{EphemeralTaskBriefGuard, compile_worktree_task_brief};
 use std::fs;
 use std::path::Path;
-use trustkit_core::entities::{BatchExecutionConfig, ToolCachingPolicy};
+use trustkit_core::entities::{
+    BatchExecutionConfig, DEFAULT_TASK_BRIEF_TOKEN_BUDGET, ToolCachingPolicy,
+};
 use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::{
     AsyncExecutionSupervisorPort, BuilderAgentDispatcherPort, SupervisedExecutionOutcome,
@@ -23,6 +26,8 @@ pub struct BuilderAgentDispatcher {
     custom_prefix_set: bool,
     caching_policy: ToolCachingPolicy,
     batch_config: BatchExecutionConfig,
+    task_context_budget: usize,
+    red_failure_evidence: String,
 }
 
 impl Default for BuilderAgentDispatcher {
@@ -40,7 +45,23 @@ impl BuilderAgentDispatcher {
             custom_prefix_set: false,
             caching_policy: ToolCachingPolicy::default(),
             batch_config: BatchExecutionConfig::default(),
+            task_context_budget: DEFAULT_TASK_BRIEF_TOKEN_BUDGET,
+            red_failure_evidence: String::new(),
         }
+    }
+
+    pub fn with_task_context_budget(mut self, token_budget: usize) -> Self {
+        self.task_context_budget = token_budget;
+        self
+    }
+
+    pub fn with_red_failure_evidence(mut self, evidence: impl Into<String>) -> Self {
+        self.red_failure_evidence = evidence.into();
+        self
+    }
+
+    pub fn task_context_budget(&self) -> usize {
+        self.task_context_budget
     }
 
     pub fn with_agent_command(mut self, cmd: impl Into<String>) -> Self {
@@ -152,7 +173,7 @@ impl BuilderAgentDispatcher {
         Self::resolve_auto_agent_from_dirs(&dirs)
     }
 
-    fn build_autonomous_prompt(
+    pub fn build_autonomous_prompt(
         cycle_id: &str,
         task_id: &str,
         spec_file: &str,
@@ -160,26 +181,24 @@ impl BuilderAgentDispatcher {
         target_test_file: &str,
         expected_files_csv: &str,
     ) -> String {
-        let task_md_rel = format!("docs/specs/{cycle_id}/tasks/{task_id}.md");
-        let task_md_hint = if Path::new(worktree_path).join(&task_md_rel).exists() {
-            format!("2. Read the task blueprint: {task_md_rel}\n")
-        } else {
-            String::new()
-        };
-        let expected_hint = if expected_files_csv.is_empty() {
-            "derive from the project layout and specification".to_string()
-        } else {
-            expected_files_csv.to_string()
-        };
-        format!(
-            "Implement task {task_id} for cycle {cycle_id} in the current worktree.\n\
-             1. Read the specification: {spec_file}\n\
-             {task_md_hint}\
-             3. Inspect the failing RED test file: {target_test_file}\n\
-             4. Implement the real production code and update {target_test_file} with real assertions matching the specification (never trivial stubs like assert.ok(true) or expect(true).toBe(true)).\n\
-             5. Expected target files: {expected_hint}\n\
-             6. Run the project test suite and ensure all tests pass before finishing."
+        let expected: Vec<String> = expected_files_csv
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+        compile_worktree_task_brief(
+            cycle_id,
+            task_id,
+            spec_file,
+            Path::new(worktree_path),
+            target_test_file,
+            &expected,
+            "",
+            DEFAULT_TASK_BRIEF_TOKEN_BUDGET,
         )
+        .map(|b| b.as_prompt().to_string())
+        .unwrap_or_else(|_| format!("Implement task {task_id} for cycle {cycle_id}"))
     }
 }
 
@@ -235,14 +254,19 @@ impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
             .clone()
             .unwrap_or_else(|| format!("docs/specs/{_cycle_id}/spec.md"));
         let expected_files_csv = expected_files.join(",");
-        let autonomous_prompt = Self::build_autonomous_prompt(
+        let brief = compile_worktree_task_brief(
             _cycle_id,
             task_id,
             &resolved_spec,
-            worktree_path,
+            wt,
             _target_test_file,
-            &expected_files_csv,
-        );
+            expected_files,
+            &self.red_failure_evidence,
+            self.task_context_budget,
+        )?;
+        let mut brief_guard = EphemeralTaskBriefGuard::materialize(wt, &brief)?;
+        let brief_file_str = brief_guard.path().to_string_lossy().to_string();
+        let autonomous_prompt = brief.as_prompt().to_string();
 
         let has_templates = resolved_cmd_raw.contains("{cycle_id}")
             || resolved_cmd_raw.contains("{task_id}")
@@ -261,6 +285,7 @@ impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
 
         let parts = split_shell_command(&rendered_cmd)?;
         if parts.is_empty() {
+            brief_guard.cleanup();
             return Err(DomainViolation::InfrastructureBoundaryFault {
                 subsystem: "builder_agent_dispatcher".to_string(),
                 details: "Builder agent command cannot be empty".to_string(),
@@ -290,6 +315,7 @@ impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
                 "TRUSTKIT_WORKTREE_PATH".to_string(),
                 worktree_path.to_string(),
             ),
+            ("TRUSTKIT_BRIEF_FILE".to_string(), brief_file_str),
             ("TRUSTKIT_PROMPT".to_string(), autonomous_prompt),
         ]);
 
@@ -300,7 +326,9 @@ impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
             timeout_ms: 600_000,
         };
 
-        let outcome = supervisor.execute_supervised(&request)?;
+        let outcome = supervisor.execute_supervised(&request);
+        brief_guard.cleanup();
+        let outcome = outcome?;
         if outcome.exit_code != 0 {
             return Err(DomainViolation::InfrastructureBoundaryFault {
                 subsystem: "builder_agent_dispatcher".to_string(),

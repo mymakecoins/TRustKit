@@ -339,7 +339,7 @@ trustkit status --json</code></pre>
 
     <section id="auto">
       <h2>4. Modo Autonomo de Ponta a Ponta (trustkit auto v2.2)</h2>
-      <p>Executa de forma autonoma e desatendida todo o ciclo do Gate 0 ao Gate 6 com reconciliacao de ciclos concorrentes, atomizacao de tarefas (Gate 3), protecao por Circuit Breaker (EmptyTaskBacklogFault), sintese de testes RED compilaveis, despacho de agente construtor via <code>--agent-cmd</code> (autodetectando <code>claude</code>, <code>gemini</code> ou <code>codex</code>, com alerta e confirmacao caso omitido e sem reescrita de testes RED) e merge cumulativo seguro sem force reset:</p>
+      <p>Executa de forma autonoma e desatendida todo o ciclo do Gate 0 ao Gate 6 com reconciliacao de ciclos concorrentes, atomizacao de tarefas (Gate 3), protecao por Circuit Breaker (EmptyTaskBacklogFault), sintese de testes RED compilaveis, compilacao deterministica do Dossie de Contexto Pre-Fatiado em 3 Secoes (<code>TaskContextBrief</code> via <code>TaskBriefCompiler</code> e <code>TaskNeighborhoodSlicer</code> em <code>TASK_BRIEF.md</code>), despacho de agente construtor via <code>--agent-cmd</code> (autodetectando <code>claude</code>, <code>gemini</code> ou <code>codex</code>, com alerta e confirmacao caso omitido e sem reescrita de testes RED) e merge cumulativo seguro sem force reset:</p>
       <pre><code># Executa ciclo SDD completo sobre uma Feature (auto-planeja Milestone se necessario e autodetecta agente)
 tk auto --feature M01-F01 --agent-cmd --target develop
 
