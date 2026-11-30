@@ -339,9 +339,9 @@ trustkit status --json</code></pre>
 
     <section id="auto">
       <h2>4. Modo Autonomo de Ponta a Ponta (trustkit auto v2.2)</h2>
-      <p>Executa de forma autonoma e desatendida todo o ciclo do Gate 0 ao Gate 6 com reconciliacao de ciclos concorrentes, atomizacao de tarefas (Gate 3), protecao por Circuit Breaker (EmptyTaskBacklogFault), sintese de testes RED compilaveis, compilacao deterministica do Dossie de Contexto Pre-Fatiado em 3 Secoes (<code>TaskContextBrief</code> via <code>TaskBriefCompiler</code> e <code>TaskNeighborhoodSlicer</code> em <code>TASK_BRIEF.md</code>), despacho de agente construtor via <code>--agent-cmd</code> (autodetectando <code>claude</code>, <code>gemini</code> ou <code>codex</code>, com alerta e confirmacao caso omitido e sem reescrita de testes RED) e merge cumulativo seguro sem force reset:</p>
+      <p>Executa de forma autonoma e desatendida todo o ciclo do Gate 0 ao Gate 6 com reconciliacao de ciclos concorrentes, atomizacao de tarefas (Gate 3), protecao por Circuit Breaker (EmptyTaskBacklogFault), sintese de testes RED compilaveis, isolamento <code>StatefulWorktreeSandbox</code> (<code>.env.trustkit</code> e portas efemeras), governanca escalonada por <code>BlastRadiusClassifier</code>, compilacao deterministica do Dossie de Contexto Pre-Fatiado em 3 Secoes (<code>TaskContextBrief</code> via <code>TaskBriefCompiler</code> e <code>TaskNeighborhoodSlicer</code> em <code>TASK_BRIEF.md</code>), despacho de agente construtor via <code>--agent-cmd</code> (autodetectando <code>agy</code>, <code>claude</code>, <code>gemini</code> ou <code>codex</code>), juri de consenso heterogeneo (<code>--reviewer-agents</code>) e merge cumulativo seguro sem force reset:</p>
       <pre><code># Executa ciclo SDD completo sobre uma Feature (auto-planeja Milestone se necessario e autodetecta agente)
-tk auto --feature M01-F01 --agent-cmd --target develop
+tk auto --feature M01-F01 --agent-cmd [--reviewer-agents gemini,codex] --target develop
 
 # Executa todas as Features pendentes do Milestone M01 em sequencia
 tk auto --milestone M01 --target develop --agent-cmd
@@ -373,32 +373,41 @@ trustkit spec lint --file docs/specs/042-feature/spec.md</code></pre>
       <h3>Gate 2: Selamento Criptografico (trustkit spec lock)</h3>
       <pre><code>trustkit spec lock --spec docs/specs/042-feature/spec.md</code></pre>
 
-      <h3>Gate 3: Decomposicao Atomica e DAG (trustkit wave plan)</h3>
+      <h3>Gate 3: Decomposicao Atomica, DAG (trustkit wave plan) e Board (trustkit board)</h3>
       <pre><code>trustkit wave plan
-trustkit wave plan --json</code></pre>
+trustkit wave plan --json
+trustkit board up
+trustkit board status
+trustkit board down</code></pre>
 
-      <h3>Gate 4: Execucao em Git Worktrees e TDD Estrito</h3>
-      <pre><code># Despacha a onda de tarefas em worktrees efemeras
+      <h3>Gate 4: Execucao em Git Worktrees (StatefulWorktreeSandbox) e TDD Estrito</h3>
+      <pre><code># Despacha a onda de tarefas em worktrees efemeras isoladas
 trustkit wave run --wave 1 --runtime auto
 
-# Registro mandatorio da fase RED (falha comprovada)
+# Registro mandatorio da fase RED (falha comprovada; suporta fixtures sanitizadas de incidentes na camada AST)
 trustkit task test TASK-001 --phase red
 
 # Registro mandatorio da fase GREEN (sucesso comprovado)
 trustkit task test TASK-001 --phase green
 
-# Revisao semantica multi-angulo do diff da tarefa
-trustkit task review TASK-001 --effort medium
+# Auditoria anti-slop, deduplicacao AST e profundidade de modulos
+trustkit task simplify TASK-001 [--path &lt;CAMINHO&gt;]
+
+# Revisao semantica multi-angulo e juri multi-modelo do diff da tarefa
+trustkit task review TASK-001 --effort medium [--reviewer-agents gemini,codex]
 
 # Conclusao e homologacao da tarefa atomica
 trustkit task complete TASK-001 --code-review medium</code></pre>
 
-      <h3>Gate 5: Gauntlet V2 e Invariantes</h3>
+      <h3>Gate 5: Gauntlet V2, Consenso Multi-Modelo e Invariantes</h3>
       <pre><code># Camada 0: Auditoria estatica AST em microssegundos (anti-cheat e invariantes)
 trustkit gauntlet ast-audit
 
-# Execucao completa do swarm de criticos e testes E2E Playwright
+# Execucao completa do swarm de criticos, BlastRadiusClassifier, playbooks em .trustkit/wiki/verification/ com manifesto BLAKE3 e testes E2E Playwright
 trustkit gauntlet run
+
+# Execucao com juri de consenso heterogeneo (CrossVendorConsensusPolicy / [governance.consensus])
+trustkit gauntlet run --reviewer-agents gemini,codex
 
 # Execucao com revisao de seguranca de aplicacao forcada
 trustkit gauntlet run --security-review
@@ -406,11 +415,14 @@ trustkit gauntlet run --security-review
 # Diagnostico de falhas, cache local (sccache / ToolCachingPolicy / BatchExecutionConfig / compilation_cache / batch_grouping_mode) ou circuit breaker
 trustkit doctor</code></pre>
 
-      <h3>Gate 6: Certificacao, Merge e Pull Request</h3>
+      <h3>Gate 6: Certificacao, Fechamento e Pull Request</h3>
       <pre><code># Certifica a conclusao e compila o gauntlet-report.md
 trustkit done
 
-# Merge deterministico na branch de destino
+# Fecha o ciclo SDD ativo e transiciona a issue para ReadyForTest
+trustkit close
+
+# Merge deterministico na branch de destino (DEPRECATED: prefira 'trustkit close')
 trustkit merge --target develop
 
 # Abertura de Pull Request sob demanda explicita
@@ -511,15 +523,23 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
           </tr>
           <tr>
             <td><code>trustkit wave run</code></td>
-            <td>Executa tarefas da onda em Git Worktrees isoladas com links CoW.</td>
+            <td>Executa tarefas da onda em Git Worktrees isoladas (<code>StatefulWorktreeSandbox</code>).</td>
+          </tr>
+          <tr>
+            <td><code>trustkit board</code></td>
+            <td>Gerencia o daemon de kanban board das ondas em tempo real (<code>up</code>, <code>down</code>, <code>status</code>).</td>
           </tr>
           <tr>
             <td><code>trustkit task test</code></td>
             <td>Fiscaliza o cumprimento obrigatorio do ciclo TDD (red e green).</td>
           </tr>
           <tr>
+            <td><code>trustkit task simplify</code></td>
+            <td>Audita anti-slop, deduplicacao AST e profundidade de modulos no Gate 4.</td>
+          </tr>
+          <tr>
             <td><code>trustkit task review</code></td>
-            <td>Executa revisao semantica multi-angulo do diff da tarefa.</td>
+            <td>Executa revisao semantica multi-angulo e juri multi-modelo (<code>--reviewer-agents</code>).</td>
           </tr>
           <tr>
             <td><code>trustkit task complete</code></td>
@@ -531,7 +551,7 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
           </tr>
           <tr>
             <td><code>trustkit gauntlet run</code></td>
-            <td>Dispara swarm de criticos concorrentes e testes E2E Playwright.</td>
+            <td>Dispara swarm de criticos concorrentes, consenso e testes E2E Playwright.</td>
           </tr>
           <tr>
             <td><code>trustkit doctor</code></td>
@@ -542,12 +562,28 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
             <td>Certifica conclusao do ciclo e compila o relatorio oficial final.</td>
           </tr>
           <tr>
+            <td><code>trustkit close</code></td>
+            <td>Fecha o ciclo SDD ativo e transiciona a issue para <code>ReadyForTest</code>.</td>
+          </tr>
+          <tr>
             <td><code>trustkit merge</code></td>
-            <td>Efetua merge deterministico na branch de destino homologada.</td>
+            <td>Efetua merge deterministico na branch de destino (<code>DEPRECATED</code>: use <code>close</code>).</td>
           </tr>
           <tr>
             <td><code>trustkit pr</code></td>
             <td>Abre Pull Request para o GitHub sob demanda explicita humana.</td>
+          </tr>
+          <tr>
+            <td><code>trustkit mcp serve</code></td>
+            <td>Inicia o servidor Model Context Protocol (MCP) nativo via stdio.</td>
+          </tr>
+          <tr>
+            <td><code>trustkit context slice</code></td>
+            <td>Fatia contexto estrutural AST dentro do orcamento para agentes construtores.</td>
+          </tr>
+          <tr>
+            <td><code>trustkit hook</code></td>
+            <td>Rota ultrarrapida (&lt; 3ms) para interceptacao sincrona de comandos de terminal.</td>
           </tr>
           <tr>
             <td><code>trustkit audit security</code></td>
