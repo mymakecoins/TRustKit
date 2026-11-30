@@ -38,4 +38,5 @@ pub mod terminal_multiplexer_entities;
 pub mod tool_caching_policy;
 pub mod update_entities;
 pub mod use_cases;
+pub mod verification_playbook_entities;
 pub mod worktree_sandbox_policy;
