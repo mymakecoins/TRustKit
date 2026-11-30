@@ -180,3 +180,30 @@ fn test_incident_scaffolder_supports_ts_and_preserves_existing_test_file() {
         "// custom ts test"
     );
 }
+
+#[test]
+fn test_append_red_contract_if_missing_appends_to_existing_rust_file_once() {
+    let temp = tempdir().expect("tempdir");
+    let relative_path = "crates/demo/src/entities_tests.rs";
+    let full_path = temp.path().join(relative_path);
+    fs::create_dir_all(full_path.parent().unwrap()).expect("create parent");
+    fs::write(&full_path, "#[test]\nfn existing_passing_test() {}\n").expect("write existing");
+
+    let target = ScaffoldingTarget {
+        task_id: "TASK-001".to_string(),
+        target_test_file: relative_path.to_string(),
+        criteria_summary: "WorktreeSandboxPolicy".to_string(),
+    };
+
+    let appended_first = RedTestScaffolder::append_red_contract_if_missing(temp.path(), &target)
+        .expect("first append should succeed");
+    assert!(appended_first);
+
+    let content = fs::read_to_string(&full_path).expect("read");
+    assert!(content.contains("existing_passing_test"));
+    assert!(content.contains("fn test_task_001_red_phase_contract()"));
+
+    let appended_second = RedTestScaffolder::append_red_contract_if_missing(temp.path(), &target)
+        .expect("second append should be idempotent");
+    assert!(!appended_second);
+}

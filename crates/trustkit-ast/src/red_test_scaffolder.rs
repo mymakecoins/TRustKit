@@ -66,6 +66,79 @@ impl RedTestScaffolder {
         write_file_checked(&full_path, &content)?;
         Ok(full_path)
     }
+
+    /// Appends a failing RED contract test to an existing test file if not already present.
+    pub fn append_red_contract_if_missing(
+        worktree_root: &Path,
+        target: &ScaffoldingTarget,
+    ) -> Result<bool, DomainViolation> {
+        let full_path = worktree_root.join(&target.target_test_file);
+        if !full_path.exists() {
+            Self::scaffold(worktree_root, target)?;
+            return Ok(true);
+        }
+
+        let existing = fs::read_to_string(&full_path).map_err(|err| {
+            DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "red_test_scaffolder".to_string(),
+                details: format!(
+                    "Failed to read existing test file '{}': {}",
+                    full_path.display(),
+                    err
+                ),
+            }
+        })?;
+
+        let clean_task_id = target.task_id.trim();
+        let fn_suffix = clean_task_id.to_lowercase().replace('-', "_");
+        let marker = format!("TASK RED ASSERTION: {clean_task_id}");
+        if existing.contains(&marker)
+            || existing.contains(&format!("test_{fn_suffix}_red_phase_contract"))
+        {
+            return Ok(false);
+        }
+
+        let criteria_escaped = target.criteria_summary.replace('"', "\\\"");
+        let lower_path = target.target_test_file.to_ascii_lowercase();
+        let snippet = if lower_path.ends_with(".py") {
+            format!(
+                "\n\ndef test_{fn_suffix}_red_phase_contract():\n    # Criterios: \"{criteria_escaped}\"\n    assert False, \"{marker} not implemented yet\"\n"
+            )
+        } else if lower_path.ends_with(".go") {
+            format!(
+                "\nfunc Test_{fn_suffix}(t *testing.T) {{\n    // Criterios: \"{criteria_escaped}\"\n    t.Fatalf(\"{marker} not implemented yet\")\n}}\n"
+            )
+        } else if lower_path.ends_with(".ts")
+            || lower_path.ends_with(".tsx")
+            || lower_path.ends_with(".js")
+            || lower_path.ends_with(".mjs")
+        {
+            format!("\n// {marker}\nthrow new Error('{marker} not implemented yet');\n")
+        } else {
+            format!(
+                "\n#[test]\nfn test_{fn_suffix}_red_phase_contract() {{\n    // Criterios: \"{criteria_escaped}\"\n    panic!(\"{marker} not implemented yet\");\n}}\n"
+            )
+        };
+
+        let mut updated = existing;
+        if !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+        updated.push_str(&snippet);
+
+        fs::write(&full_path, updated).map_err(|err| {
+            DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "red_test_scaffolder".to_string(),
+                details: format!(
+                    "Failed to append RED contract to '{}': {}",
+                    full_path.display(),
+                    err
+                ),
+            }
+        })?;
+
+        Ok(true)
+    }
 }
 
 impl IncidentRedFixtureScaffolder {

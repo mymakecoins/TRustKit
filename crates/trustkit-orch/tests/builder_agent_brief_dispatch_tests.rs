@@ -70,6 +70,7 @@ fn test_task_003_dispatcher_injects_3_section_brief_and_cleans_up_ephemeral_task
     assert!(brief_content.contains("assertion failed: expected 3 sections"));
     assert!(brief_content.contains("RN-003 / RF-003"));
 
-    let prompt_env = fs::read_to_string(&captured_prompt).expect("TRUSTKIT_PROMPT must be captured");
+    let prompt_env =
+        fs::read_to_string(&captured_prompt).expect("TRUSTKIT_PROMPT must be captured");
     assert_eq!(prompt_env, brief_content);
 }

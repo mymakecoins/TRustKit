@@ -6,6 +6,7 @@ pub mod identity_guard;
 pub mod issue_body_atomizer;
 pub mod pr_gateway;
 
+pub use board_synchronizer::GitHubIssueContent;
 pub use board_synchronizer::ProjectBoardSynchronizer;
 pub use board_synchronizer::ProjectBoardSynchronizer as BoardSynchronizer;
 pub use git_inspector::GitInspector;
