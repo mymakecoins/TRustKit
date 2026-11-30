@@ -48,7 +48,10 @@ pub use milestone_citation::{
 pub use milestone_extractor::{ExtractedMarkdownBlock, PrdAdrMilestoneExtractor};
 pub use module_depth_analyzer::ModuleDepthAnalyzer;
 pub use prd_ingestor::PrdSpecificationIngestor;
-pub use red_test_scaffolder::{RedTestScaffolder, ScaffoldingTarget};
+pub use red_test_scaffolder::{
+    IncidentFixtureTarget, IncidentRedFixtureScaffolder, RedTestScaffolder,
+    ScaffoldedIncidentFixture, ScaffoldingTarget,
+};
 pub use rust_assertion_counter::RustAssertionCounter;
 pub use spec_linter::{SpecLintVerdict, SpecLintViolation, SpecLinter};
 pub use spec_matrix_atomizer::SpecMatrixAtomizer;

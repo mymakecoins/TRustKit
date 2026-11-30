@@ -98,9 +98,11 @@ fn test_graph_health_auditor_detects_surprising_connections_hexagonal_violation(
     assert_eq!(report.surprising_connections.len(), 1);
     assert_eq!(report.surprising_connections[0].source_layer, "CORE");
     assert_eq!(report.surprising_connections[0].target_layer, "DB");
-    assert!(report.surprising_connections[0]
-        .reason
-        .contains("hexagonal"));
+    assert!(
+        report.surprising_connections[0]
+            .reason
+            .contains("hexagonal")
+    );
 }
 
 #[test]
@@ -512,9 +514,11 @@ fn test_ast_blast_radius_classifier_tiered_escalation_rf_m6_02() {
         &edges,
     );
     assert_eq!(port_mutation.tier, BlastRadiusTier::ArchitecturalMutation);
-    assert!(port_mutation
-        .altered_public_traits
-        .contains(&"StructuralGraphAnalyzerPort".to_string()));
+    assert!(
+        port_mutation
+            .altered_public_traits
+            .contains(&"StructuralGraphAnalyzerPort".to_string())
+    );
     assert!(port_mutation.escalation.security_review_mandatory);
     assert!(
         port_mutation
