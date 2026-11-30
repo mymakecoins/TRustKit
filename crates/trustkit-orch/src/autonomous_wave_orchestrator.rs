@@ -280,6 +280,9 @@ impl AutonomousWaveOrchestrator {
             });
 
             for task in wave_tasks {
+                if task.tdd_lifecycle_state.is_committed() {
+                    continue;
+                }
                 emit(AutoExecutionEvent::TaskStarted {
                     scope_label: scope_label.to_string(),
                     task_id: task.task_id.clone(),
@@ -342,9 +345,10 @@ impl AutonomousWaveOrchestrator {
                             err,
                             DomainViolation::TddLifecycleViolation { .. }
                                 | DomainViolation::ZeroFilteredTestsFault { .. }
-                        ) && trustkit_ast::RedTestScaffolder::append_red_contract_if_missing(
+                        ) && trustkit_ast::RedTestScaffolder::append_scoped_red_contract_if_missing(
                             Path::new(&worktree_path),
                             &target,
+                            req.cycle_id,
                         )? {
                             record_tdd_phase::execute(red_req, deps.repo, deps.supervisor)?;
                         } else {

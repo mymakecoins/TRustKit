@@ -59,13 +59,17 @@ impl RedVerifier {
 
         let has_passing_tests = combined
             .lines()
-            .any(|l| l.contains("passed") && !l.contains("0 passed"));
+            .any(|l| Self::parse_test_count_before(l, "passed").is_some_and(|n| n > 0));
         let has_failing_tests = combined
             .lines()
-            .any(|l| l.contains("failed") && !l.contains("0 failed"));
+            .any(|l| Self::parse_test_count_before(l, "failed").is_some_and(|n| n > 0));
         let has_executed_tests = has_passing_tests || has_failing_tests;
+        let has_zero_summary = combined.lines().any(|l| {
+            Self::parse_test_count_before(l, "passed") == Some(0)
+                && Self::parse_test_count_before(l, "failed") == Some(0)
+        });
 
-        if !has_executed_tests && combined.contains("0 passed; 0 failed") {
+        if !has_executed_tests && has_zero_summary {
             return Err(DomainViolation::ZeroFilteredTestsFault {
                 task_id: task_id.to_string(),
                 reason: "Zero tests filtered or executed (0 passed; 0 failed)".to_string(),
@@ -81,6 +85,20 @@ impl RedVerifier {
         }
 
         Ok(())
+    }
+
+    /// Parses the integer test count immediately preceding `keyword` (e.g., `"passed"` or `"failed"`).
+    fn parse_test_count_before(line: &str, keyword: &str) -> Option<u64> {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        for window in tokens.windows(2) {
+            let clean_kw = window[1].trim_end_matches([';', ',', '.']);
+            if clean_kw == keyword
+                && let Ok(count) = window[0].parse::<u64>()
+            {
+                return Some(count);
+            }
+        }
+        None
     }
 }
 

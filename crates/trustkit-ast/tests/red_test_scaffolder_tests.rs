@@ -207,3 +207,42 @@ fn test_append_red_contract_if_missing_appends_to_existing_rust_file_once() {
         .expect("second append should be idempotent");
     assert!(!appended_second);
 }
+
+#[test]
+fn test_append_scoped_red_contract_falls_back_when_task_contract_already_exists_from_prior_cycle() {
+    let temp = tempdir().expect("tempdir");
+    let relative_path = "crates/demo/src/cli_contract_tests.rs";
+    let full_path = temp.path().join(relative_path);
+    fs::create_dir_all(full_path.parent().unwrap()).expect("create parent");
+    fs::write(
+        &full_path,
+        "#[test]\nfn test_task_003_red_phase_contract() {}\n",
+    )
+    .expect("write existing");
+
+    let target = ScaffoldingTarget {
+        task_id: "TASK-003".to_string(),
+        target_test_file: relative_path.to_string(),
+        criteria_summary: "TieredGateEscalation".to_string(),
+    };
+
+    let appended_first = RedTestScaffolder::append_scoped_red_contract_if_missing(
+        temp.path(),
+        &target,
+        "issue-64-202611301455",
+    )
+    .expect("scoped append should succeed");
+    assert!(appended_first);
+
+    let content = fs::read_to_string(&full_path).expect("read");
+    assert!(content.contains("fn test_task_003_red_phase_contract()"));
+    assert!(content.contains("fn test_task_003_issue_64_202611301455_red_phase_contract()"));
+
+    let appended_second = RedTestScaffolder::append_scoped_red_contract_if_missing(
+        temp.path(),
+        &target,
+        "issue-64-202611301455",
+    )
+    .expect("second scoped append should be idempotent");
+    assert!(!appended_second);
+}
