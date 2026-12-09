@@ -40,7 +40,10 @@ fn test_sync_bootstrap_spec_lock() {
 fn test_sync_bootstrap_status() {
     let cli = Cli {
         json: false,
-        command: Command::Status(StatusArgs { json: false }),
+        command: Command::Status(StatusArgs {
+            compact: false,
+            json: false,
+        }),
     };
     let res = FastSyncBootstrap::dispatch(&cli);
     assert!(res.is_ok());

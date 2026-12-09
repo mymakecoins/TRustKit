@@ -84,7 +84,27 @@ pub struct GauntletAstAuditArgs {
 #[derive(Args, Debug, PartialEq, Eq, Clone)]
 pub struct ContextArgs {
     #[command(subcommand)]
-    pub action: ContextSubcommand,
+    pub action: Option<ContextSubcommand>,
+
+    #[arg(
+        long,
+        default_value_t = 3,
+        help = "Maximum number of recent active tactical notes to include in compact context"
+    )]
+    pub notes_limit: usize,
+
+    #[arg(long, help = "Emit null-free JSON output")]
+    pub json: bool,
+}
+
+impl Default for ContextArgs {
+    fn default() -> Self {
+        Self {
+            action: None,
+            notes_limit: 3,
+            json: false,
+        }
+    }
 }
 
 #[derive(Subcommand, Debug, PartialEq, Eq, Clone)]

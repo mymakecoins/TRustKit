@@ -235,7 +235,39 @@ fn test_parse_init_with_issue() {
 fn test_parse_status() {
     let cli = Cli::try_parse_from(["trustkit", "status"]).expect("parse status");
     assert!(!cli.is_json_mode());
-    assert_eq!(cli.command, Command::Status(StatusArgs { json: false }));
+    assert_eq!(
+        cli.command,
+        Command::Status(StatusArgs {
+            compact: false,
+            json: false,
+        })
+    );
+
+    let compact_cli = Cli::try_parse_from(["trustkit", "status", "--compact", "--json"])
+        .expect("parse status compact");
+    assert!(compact_cli.is_json_mode());
+    assert_eq!(
+        compact_cli.command,
+        Command::Status(StatusArgs {
+            compact: true,
+            json: true,
+        })
+    );
+}
+
+#[test]
+fn test_parse_context_compact_and_slice() {
+    let ctx_cli = Cli::try_parse_from(["trustkit", "context", "--notes-limit", "5", "--json"])
+        .expect("parse context compact");
+    assert!(ctx_cli.is_json_mode());
+    assert_eq!(
+        ctx_cli.command,
+        Command::Context(ContextArgs {
+            action: None,
+            notes_limit: 5,
+            json: true,
+        })
+    );
 }
 
 #[test]

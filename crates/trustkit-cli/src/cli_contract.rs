@@ -63,8 +63,9 @@ impl Cli {
                 GauntletSubcommand::AstAudit(args) => args.json,
                 GauntletSubcommand::Run(args) => args.json,
             },
-            Command::Context(ContextArgs { action }) => match action {
-                ContextSubcommand::Slice(args) => args.json,
+            Command::Context(args) => match &args.action {
+                Some(ContextSubcommand::Slice(slice_args)) => args.json || slice_args.json,
+                None => args.json,
             },
             Command::Task(TaskArgs { action }) => match action {
                 TaskSubcommand::Test(args) => args.json,
@@ -168,7 +169,9 @@ pub enum Command {
     #[command(about = "TRustKit Model Context Protocol (MCP) server lifecycle")]
     Mcp(McpArgs),
 
-    #[command(about = "Context slicing utilities for builder agent prompts")]
+    #[command(
+        about = "Inject compact session context or slice AST context within budget for builder agents"
+    )]
     Context(ContextArgs),
 
     #[command(about = "Manage and query persistent project knowledge memory (.trustkit/wiki)")]
@@ -215,6 +218,12 @@ pub struct InitArgs {
 
 #[derive(Args, Debug, PartialEq, Eq, Default)]
 pub struct StatusArgs {
+    #[arg(
+        long,
+        help = "Emit ultra-compact session context snapshot (< 250 tokens)"
+    )]
+    pub compact: bool,
+
     #[arg(long, help = "Emit null-free JSON output")]
     pub json: bool,
 }

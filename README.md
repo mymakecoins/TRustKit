@@ -350,9 +350,13 @@ O motor de grafo extrai e mantem a topologia completa de dependencias de codigo 
 
 ## 7. Context Slicing e Fast Hooks
 
-### Context Slicing Guiado por Grafo e AST
-Permite fatiar cirurgicamente trechos relevantes de codigo para nutrir prompts agênticos sem estourar janelas de contexto:
+### Context Slicing Guiado por Grafo, AST e Reinjecao Enxuta de Sessao
+Permite reinjetar instantaneamente o estado vivo da sessao (< 250 tokens em ASCII ou JSON deterministico sem `null`) apos compactacao ou `/clear`, alem de fatiar trechos relevantes de codigo para prompts agênticos:
 ```bash
+# Reinjecao enxuta de contexto da sessao (ciclo ativo, gate, tarefa atual, notas e NEXT STEP)
+trustkit context [--notes-limit 3] [--json]
+trustkit status --compact [--json]
+
 # Fatiamento classico por arquivo com orcamento de linhas/tokens
 trustkit context slice --file crates/trustkit-core/src/lib.rs --budget 500 [--json]
 

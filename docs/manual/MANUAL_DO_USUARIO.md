@@ -202,6 +202,7 @@ O TRustKit suporta nativamente dois formatos de saida ergonomicos:
 
 ```bash
 tk status
+tk status --compact [--json]
 ```
 
 **Saida Esperada (Modo Humano):**
@@ -603,9 +604,15 @@ tk graph path --source "crates/trustkit-core::SddCycle" --target "crates/trustki
 tk graph explain --node "crates/trustkit-core/src/entities.rs::SddCycle"
 ```
 
-### 4.3 Fatiamento Cirurgico de Contexto (`tk context`)
+### 4.3 Contexto Enxuto de Sessao e Fatiamento Cirurgico (`tk context`)
+
+Para reinjecao automatica de sessao apos `/clear` ou compactacao (< 250 tokens em ASCII, com `NEXT STEP:` e `--json` livre de `null`):
 
 ```bash
+# Snapshot enxuto do estado vivo da sessao (ciclo, gate, tarefa em andamento/pendente e ultimas notas):
+tk context [--notes-limit 3] [--json]
+tk status --compact [--json]
+
 # Fatiamento classico de arquivo respeitando limite de tokens:
 tk context slice --file crates/trustkit-core/src/lib.rs --budget 500
 

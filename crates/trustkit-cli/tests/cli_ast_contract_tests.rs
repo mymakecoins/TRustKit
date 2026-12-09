@@ -84,7 +84,7 @@ fn test_parse_context_slice_command() {
     assert_eq!(
         args.command,
         Command::Context(ContextArgs {
-            action: ContextSubcommand::Slice(ContextSliceArgs {
+            action: Some(ContextSubcommand::Slice(ContextSliceArgs {
                 file: Some("crates/trustkit-core/src/lib.rs".to_string()),
                 files: Vec::new(),
                 budget: Some(150),
@@ -92,7 +92,9 @@ fn test_parse_context_slice_command() {
                 mode: None,
                 hops: None,
                 json: true,
-            })
+            })),
+            notes_limit: 3,
+            json: true,
         })
     );
 }
@@ -119,7 +121,7 @@ fn test_parse_context_slice_command_with_mode_and_hops() {
     assert_eq!(
         args.command,
         Command::Context(ContextArgs {
-            action: ContextSubcommand::Slice(ContextSliceArgs {
+            action: Some(ContextSubcommand::Slice(ContextSliceArgs {
                 file: Some("crates/trustkit-core/src/use_cases.rs".to_string()),
                 files: Vec::new(),
                 budget: Some(120),
@@ -127,7 +129,9 @@ fn test_parse_context_slice_command_with_mode_and_hops() {
                 mode: Some("bfs".to_string()),
                 hops: Some(2),
                 json: true,
-            })
+            })),
+            notes_limit: 3,
+            json: true,
         })
     );
 }

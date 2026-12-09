@@ -867,7 +867,8 @@ tk update --force</code></pre>
           <span>Terminal (Bash)</span>
           <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
         </div>
-        <pre><code>tk status</code></pre>
+        <pre><code>tk status
+tk status --compact [--json]</code></pre>
       </div>
       <div class="code-container">
         <div class="code-header"><span>Saida Esperada (Modo Humano via tk status)</span></div>
@@ -1524,12 +1525,16 @@ tk graph explain --node "crates/trustkit-core/src/entities.rs::SddCycle"</code><
 
       <!-- 4.3 Fatiamento de Contexto -->
       <div id="fatiamento-contexto">
-        <h3>4.3 Fatiamento Cirurgico de Contexto (<code>trustkit context</code> / <code>tk context</code>)</h3>
-        <p>Extrai apenas as assinaturas, interfaces e tipos necessarios para alimentar prompts de IA sem exceder janelas de contexto.</p>
+        <h3>4.3 Contexto Enxuto de Sessao e Fatiamento Cirurgico (<code>trustkit context</code> / <code>tk context</code>)</h3>
+        <p>Reinjeta instantaneamente o estado vivo da sessao (&lt; 250 tokens) apos compactacao ou <code>/clear</code>, ou extrai apenas as assinaturas, interfaces e tipos necessarios para alimentar prompts de IA.</p>
         
         <div class="code-container">
-          <div class="code-header"><span>Exemplos de Fatiamento</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
-          <pre><code># Fatiamento classico por arquivo com orcamento de tokens
+          <div class="code-header"><span>Reinjecao Enxuta e Exemplos de Fatiamento</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
+          <pre><code># Reinjecao enxuta da sessao (ciclo ativo, gate, tarefa corrente, notas e NEXT STEP)
+tk context [--notes-limit 3] [--json]
+tk status --compact [--json]
+
+# Fatiamento classico por arquivo com orcamento de tokens
 tk context slice --file crates/trustkit-core/src/lib.rs --budget 500
 
 # Fatiamento multi-hop guiado pelo grafo estrutural (BFS)

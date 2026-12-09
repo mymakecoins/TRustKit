@@ -146,7 +146,9 @@ Permite verificar a qualquer instante o gate ativo, branch de trabalho, integrid
 
 ```bash
 trustkit status
+trustkit status --compact [--json]
 trustkit status --json
+trustkit context [--notes-limit 3] [--json]
 ```
 
 ---
@@ -358,7 +360,7 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit milestones list` | Lista todos os marcos planejados e persistidos no banco WAL. |
 | `trustkit milestones inspect` | Inspeciona capacidades, restricoes e citacoes de um marco. |
 | `trustkit init` | Inicializa sessao de ciclo SDD (suporta `--issue` e `--milestone`). |
-| `trustkit status` | Consulta o gate ativo e a saude do ciclo corrente. |
+| `trustkit status` | Consulta o gate ativo e a saude do ciclo corrente (suporta `--compact`). |
 | `trustkit spec prompt` | Gera prompt contextualizado para formulacao de especificacoes. |
 | `trustkit spec lint` | Executa linter estatico na especificacao (`spec.md`). |
 | `trustkit spec lock` | Congela a especificacao com selo criptografico BLAKE3. |
@@ -379,6 +381,7 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit merge` | Executa merge deterministico na branch de destino (`DEPRECATED`: use `close`). |
 | `trustkit pr` | Abre Pull Request sob demanda explicita do desenvolvedor humano. |
 | `trustkit mcp serve` | Inicia o servidor Model Context Protocol (MCP) nativo via stdio. |
+| `trustkit context` | Emite snapshot enxuto da sessao (< 250 tokens) para reinjecao pos-compactacao. |
 | `trustkit context slice` | Fatia contexto estrutural AST dentro do orcamento para agentes construtores. |
 | `trustkit audit security` | Executa auditoria de seguranca pre-release em 6 fases. |
 | `trustkit memory` | Gerencia notas, links e busca semantica FTS5 na memoria perene. |

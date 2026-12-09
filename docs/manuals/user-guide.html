@@ -334,7 +334,9 @@ trustkit init</code></pre>
       <h3>Diagnostico, Status do Ciclo e Orientacao Contextual (trustkit status / NextStepResolver)</h3>
       <p>Todos os comandos do TRustKit e o diagnostico <code>trustkit status</code> executam o resolvedor contextual deterministico (<code>NextStepResolver</code>), apresentando o rodape padronizado <code>NEXT STEP:</code> em modo ASCII (com prioridades <code>[PRIMARY]</code>, <code>[SECONDARY]</code> e <code>[OPTIONAL]</code>) e o array <code>next_steps</code> livre de <code>null</code> em modo <code>--json</code>.</p>
       <pre><code>trustkit status
-trustkit status --json</code></pre>
+trustkit status --compact [--json]
+trustkit status --json
+trustkit context [--notes-limit 3] [--json]</code></pre>
     </section>
 
     <section id="auto">
@@ -507,7 +509,7 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
           </tr>
           <tr>
             <td><code>trustkit status</code></td>
-            <td>Inspeciona o gate ativo e a saude do ciclo de desenvolvimento.</td>
+            <td>Inspeciona o gate ativo e a saude do ciclo de desenvolvimento (suporta <code>--compact</code>).</td>
           </tr>
           <tr>
             <td><code>trustkit spec prompt</code></td>
@@ -588,6 +590,10 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
           <tr>
             <td><code>trustkit mcp serve</code></td>
             <td>Inicia o servidor Model Context Protocol (MCP) nativo via stdio.</td>
+          </tr>
+          <tr>
+            <td><code>trustkit context</code></td>
+            <td>Emite snapshot enxuto da sessao (&lt; 250 tokens) para reinjecao pos-compactacao.</td>
           </tr>
           <tr>
             <td><code>trustkit context slice</code></td>

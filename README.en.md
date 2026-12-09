@@ -345,9 +345,13 @@ The graph engine extracts and maintains a complete dependency topology spanning 
 
 ## 7. Context Slicing & Fast Hooks
 
-### AST & Graph-Guided Context Slicing
-Prunes and packages relevant code definitions to feed builder agent prompts without exhausting token budgets:
+### Compact Session Context Reinjection & AST/Graph-Guided Slicing
+Instantly reinjects live session state (< 250 tokens in ASCII or deterministic null-free JSON) after context compaction or `/clear`, and slices relevant code definitions for builder agent prompts:
 ```bash
+# Compact session context snapshot (active cycle, gate, focus task, notes, and NEXT STEP)
+trustkit context [--notes-limit 3] [--json]
+trustkit status --compact [--json]
+
 # Classic single-file signature slicing with token budget
 trustkit context slice --file crates/trustkit-core/src/lib.rs --budget 500 [--json]
 

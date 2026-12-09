@@ -220,7 +220,13 @@ fn test_context_slice_and_status_binaries_handle_active_notes() {
     let original_dir = std::env::current_dir().expect("cwd");
     std::env::set_current_dir(dir.path()).expect("chdir");
 
-    let status_res = status_cmd::execute(&StatusArgs { json: true }, true);
+    let status_res = status_cmd::execute(
+        &StatusArgs {
+            compact: false,
+            json: true,
+        },
+        true,
+    );
     let ctx_res = context_slice_cmd::execute(
         &ContextSliceArgs {
             file: Some("sample.rs".to_string()),

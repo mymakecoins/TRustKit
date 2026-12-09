@@ -3,13 +3,13 @@
 // Constitutional Principle VI: Focused Modular Clean Code (< 250 LOC).
 
 use crate::cli_contract::{
-    Cli, Command, ContextArgs, ContextSubcommand, GauntletArgs, GauntletSubcommand, HookArgs,
-    HookSubcommand, SpecArgs, SpecSubcommand, WaveArgs, WaveSubcommand,
+    Cli, Command, ContextSubcommand, GauntletArgs, GauntletSubcommand, HookArgs, HookSubcommand,
+    SpecArgs, SpecSubcommand, WaveArgs, WaveSubcommand,
 };
 use crate::commands::{
-    audit_security_cmd, auto_cmd, close_cmd, context_slice_cmd, doctor_cmd, done_cmd, features_cmd,
-    gauntlet_ast_audit_cmd, gauntlet_run_cmd, graph_cmd, hook_cmd, init_cmd, mcp_cmd, memory_cmd,
-    merge_cmd, milestones_cmd, pr_cmd, spec_init_cmd, spec_lint_cmd, spec_lock_cmd,
+    audit_security_cmd, auto_cmd, close_cmd, context_cmd, context_slice_cmd, doctor_cmd, done_cmd,
+    features_cmd, gauntlet_ast_audit_cmd, gauntlet_run_cmd, graph_cmd, hook_cmd, init_cmd, mcp_cmd,
+    memory_cmd, merge_cmd, milestones_cmd, pr_cmd, spec_init_cmd, spec_lint_cmd, spec_lock_cmd,
     spec_prompt_cmd, status_cmd, task_cmd, update_cmd, wave_board_cmd, wave_plan_cmd, wave_run_cmd,
 };
 use crate::error_handler::DomainOutcome;
@@ -48,8 +48,11 @@ impl FastSyncBootstrap {
                 }
                 GauntletSubcommand::Run(args) => gauntlet_run_cmd::execute(args, json_mode),
             },
-            Command::Context(ContextArgs { action }) => match action {
-                ContextSubcommand::Slice(args) => context_slice_cmd::execute(args, json_mode),
+            Command::Context(args) => match &args.action {
+                Some(ContextSubcommand::Slice(slice_args)) => {
+                    context_slice_cmd::execute(slice_args, json_mode)
+                }
+                None => context_cmd::execute(args, json_mode),
             },
             Command::Task(args) => task_cmd::execute(args, json_mode),
             Command::Doctor(args) => doctor_cmd::execute(args, json_mode),
