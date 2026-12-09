@@ -155,6 +155,12 @@ pub fn execute_with_db(
         TaskSubcommand::Simplify(simplify_args) => {
             super::task_simplify_cmd::execute_simplify_with_db(simplify_args, json_mode, db_path)
         }
+        TaskSubcommand::Note(note_args) => {
+            super::task_note_cmd::execute_note_with_db(note_args, json_mode, db_path)
+        }
+        TaskSubcommand::Notes(notes_args) => {
+            super::task_note_cmd::execute_notes_with_db(notes_args, json_mode, db_path)
+        }
     }
 }
 

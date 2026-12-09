@@ -20,6 +20,7 @@ pub mod glossary_entities;
 pub mod graph_entities;
 pub mod harness_retro_engine;
 pub mod invariants_policy;
+pub mod issue_77;
 pub mod knowledge_entities;
 pub mod milestone_entities;
 pub mod module_depth_entities;

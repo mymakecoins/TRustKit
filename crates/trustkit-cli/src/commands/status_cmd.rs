@@ -6,6 +6,7 @@ use crate::cli_contract::StatusArgs;
 use crate::error_handler::DomainOutcome;
 use crate::presenter::Presenter;
 use std::path::Path;
+use trustkit_core::entities::DEFAULT_STATUS_NOTES_LIMIT;
 use trustkit_core::errors::DomainViolation;
 use trustkit_core::special_cases::ActiveCycleLookup;
 use trustkit_core::use_cases::query_cycle_status;
@@ -13,21 +14,24 @@ use trustkit_db::sqlite_adapter::SqliteWalRepositoryAdapter;
 
 pub fn execute(_args: &StatusArgs, json_mode: bool) -> Result<DomainOutcome, DomainViolation> {
     let db_path = Path::new(".trustkit").join("state.db");
-    let (lookup, tasks) = if db_path.exists() {
+    let (lookup, tasks, notes) = if db_path.exists() {
         let repo = SqliteWalRepositoryAdapter::open(&db_path)?;
         let found = query_cycle_status::execute(&repo)?;
-        let cycle_tasks = match &found {
-            ActiveCycleLookup::Found(cycle) => {
-                repo.list_atomic_tasks(&cycle.cycle_id).unwrap_or_default()
-            }
-            ActiveCycleLookup::NoActiveCycle => Vec::new(),
+        let (cycle_tasks, cycle_notes) = match &found {
+            ActiveCycleLookup::Found(cycle) => (
+                repo.list_atomic_tasks(&cycle.cycle_id).unwrap_or_default(),
+                repo.list_task_notes(&cycle.cycle_id, None, false, DEFAULT_STATUS_NOTES_LIMIT)
+                    .unwrap_or_default(),
+            ),
+            ActiveCycleLookup::NoActiveCycle => (Vec::new(), Vec::new()),
         };
-        (found, cycle_tasks)
+        (found, cycle_tasks, cycle_notes)
     } else {
-        (ActiveCycleLookup::NoActiveCycle, Vec::new())
+        (ActiveCycleLookup::NoActiveCycle, Vec::new(), Vec::new())
     };
 
-    let rendered = Presenter::render_status_with_tasks(&lookup, &tasks, json_mode);
+    let rendered =
+        Presenter::render_status_with_tasks_and_notes(&lookup, &tasks, &notes, json_mode);
     println!("{rendered}");
 
     Ok(DomainOutcome::Success)

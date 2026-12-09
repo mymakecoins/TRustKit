@@ -240,6 +240,10 @@ trustkit task test TASK-001 --phase green
 # Auditoria deterministica anti-slop, deduplicacao AST e profundidade de modulo
 trustkit task simplify TASK-001 [--path <CAMINHO>]
 
+# Diario tatico efemero por tarefa no state.db (arquivado ao concluir tarefa/ciclo)
+trustkit task note --task TASK-001 --kind <error|attempt|decision> "<MENSAGEM>"
+trustkit task notes [--task TASK-001] [--limit 20] [--all] [--json]
+
 # Revisao semantica multi-angulo de codigo (com suporte a juri multi-modelo)
 trustkit task review TASK-001 --effort medium [--reviewer-agents gemini,codex]
 
@@ -362,6 +366,8 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit wave run` | Despacha onda de tarefas em Git Worktrees isoladas (`StatefulWorktreeSandbox`). |
 | `trustkit board` | Gerencia o daemon de kanban board das ondas em tempo real (`up`, `down`, `status`). |
 | `trustkit task test` | Executa e fiscaliza fases do ciclo TDD (`--phase red` ou `green`). |
+| `trustkit task note` | Registra nota tatica efemera (`error`, `attempt`, `decision`) no `state.db`. |
+| `trustkit task notes` | Lista notas taticas da tarefa ou ciclo (exibidas tambem em `status` e `context`). |
 | `trustkit task simplify` | Audita anti-slop, deduplicacao AST e profundidade de modulos no Gate 4. |
 | `trustkit task review` | Realiza revisao semantica multi-angulo e juri multi-modelo (`--reviewer-agents`). |
 | `trustkit task complete` | Conclui formalmente a tarefa apos comprovacao de testes. |

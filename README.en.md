@@ -202,6 +202,10 @@ trustkit task test <TASK_ID> --phase green [--json]
 # Deterministic anti-slop, AST deduplication, and shallow module depth audit (Gate 4 Refactor)
 trustkit task simplify <TASK_ID> [--path <PATH>] [--json]
 
+# Ephemeral tactical task execution diary in state.db (record and list error, attempt, decision)
+trustkit task note --task <TASK_ID> --kind <error|attempt|decision> "<MESSAGE>" [--json]
+trustkit task notes [--task <TASK_ID>] [--limit 20] [--all] [--json]
+
 # Run multi-angle semantic code review in the REFACTOR phase (with multi-model consensus jury)
 trustkit task review <TASK_ID> [--effort medium] [--reviewer-agents gemini,codex] [--json]
 

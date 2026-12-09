@@ -204,6 +204,10 @@ trustkit task test <TASK_ID> --phase green [--json]
 # Auditoria deterministica anti-slop, deduplicacao AST e profundidade de modulo (Gate 4 Refactor)
 trustkit task simplify <TASK_ID> [--path <PATH>] [--json]
 
+# Diario tatico efemero por tarefa no state.db (registra e lista error, attempt, decision)
+trustkit task note --task <TASK_ID> --kind <error|attempt|decision> "<MENSAGEM>" [--json]
+trustkit task notes [--task <TASK_ID>] [--limit 20] [--all] [--json]
+
 # Executa revisão semântica multi-ângulo na fase REFACTOR (com suporte a júri multi-modelo)
 trustkit task review <TASK_ID> [--effort medium] [--reviewer-agents gemini,codex] [--json]
 

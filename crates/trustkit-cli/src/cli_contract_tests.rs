@@ -548,3 +548,48 @@ fn helper_three(v: i32) -> i32 {
     assert_eq!(pass_report.smells_count, 0);
     assert_eq!(pass_report.shallow_modules_count, 0);
 }
+
+#[test]
+fn test_parse_task_note_and_notes_subcommands() {
+    let note_cli = Cli::try_parse_from([
+        "tk",
+        "task",
+        "note",
+        "--task",
+        "TASK-001",
+        "--kind",
+        "attempt",
+        "tried re-exporting from entities",
+        "--json",
+    ])
+    .expect("parse task note");
+    assert!(note_cli.is_json_mode());
+    match note_cli.command {
+        Command::Task(TaskArgs {
+            action: TaskSubcommand::Note(args),
+        }) => {
+            assert_eq!(args.task, "TASK-001");
+            assert_eq!(args.kind, TaskNoteKindArg::Attempt);
+            assert_eq!(args.message, "tried re-exporting from entities");
+            assert!(args.json);
+        }
+        _ => panic!("Expected task note command"),
+    }
+
+    let notes_cli = Cli::try_parse_from([
+        "tk", "task", "notes", "--task", "TASK-001", "--limit", "5", "--all",
+    ])
+    .expect("parse task notes");
+    assert!(!notes_cli.is_json_mode());
+    match notes_cli.command {
+        Command::Task(TaskArgs {
+            action: TaskSubcommand::Notes(args),
+        }) => {
+            assert_eq!(args.task.as_deref(), Some("TASK-001"));
+            assert_eq!(args.limit, 5);
+            assert!(args.all);
+            assert!(!args.json);
+        }
+        _ => panic!("Expected task notes command"),
+    }
+}

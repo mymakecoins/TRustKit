@@ -64,6 +64,8 @@ fn test_all_subcommands_help_zero_emojis() {
         vec!["trustkit", "task", "test", "--help"],
         vec!["trustkit", "task", "review", "--help"],
         vec!["trustkit", "task", "complete", "--help"],
+        vec!["trustkit", "task", "note", "--help"],
+        vec!["trustkit", "task", "notes", "--help"],
         vec!["trustkit", "wave", "--help"],
         vec!["trustkit", "wave", "run", "--help"],
         vec!["trustkit", "gauntlet", "--help"],

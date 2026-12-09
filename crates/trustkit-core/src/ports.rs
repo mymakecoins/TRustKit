@@ -14,7 +14,7 @@ use crate::entities::{
     KnowledgeWriteOutcome, Milestone, MilestonePlan, MilestoneStatus, MultiplexedTerminalHandle,
     MultiplexedTerminalRequest, SddCycle, SemanticReviewFinding, ShortestPathOutcome,
     SpecPromptPayload, SpecPromptRequest, SpecificationV2, StructuralEdge, StructuralNode,
-    TaskNode, TraversalMode, WaveSchedule, WikiLink,
+    TaskExecutionNote, TaskNode, TraversalMode, WaveSchedule, WikiLink,
 };
 use crate::errors::DomainViolation;
 use crate::special_cases::{
@@ -97,6 +97,25 @@ pub trait CycleEvidenceRepositoryPort: Send + Sync {
         cycle_id: &str,
     ) -> Result<Vec<ExecutionEvidence>, DomainViolation> {
         self.list_evidences_for_cycle(cycle_id)
+    }
+    fn append_task_note(&self, _note: &TaskExecutionNote) -> Result<u64, DomainViolation> {
+        Ok(0)
+    }
+    fn list_task_notes(
+        &self,
+        _cycle_id: &str,
+        _task_id: Option<&str>,
+        _include_archived: bool,
+        _limit: usize,
+    ) -> Result<Vec<TaskExecutionNote>, DomainViolation> {
+        Ok(vec![])
+    }
+    fn archive_task_notes(
+        &self,
+        _cycle_id: &str,
+        _task_id: Option<&str>,
+    ) -> Result<usize, DomainViolation> {
+        Ok(0)
     }
 }
 

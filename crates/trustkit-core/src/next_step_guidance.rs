@@ -279,6 +279,41 @@ impl NextStepResolver {
         Self::for_all_waves_completed()
     }
 
+    pub fn for_task_note(task_id: &str) -> Vec<NextStepRecommendation> {
+        vec![
+            NextStepRecommendation::new(
+                NextStepPriority::Primary,
+                "GATE-4",
+                format!("trustkit task notes --task {task_id}"),
+                "Review active tactical notes recorded for this atomic task.",
+            ),
+            NextStepRecommendation::new(
+                NextStepPriority::Secondary,
+                "GATE-4",
+                format!("trustkit task test {task_id} --phase green"),
+                "Verify passing GREEN test execution after resolving recorded blockers.",
+            ),
+        ]
+    }
+
+    pub fn for_task_notes(task_id: Option<&str>) -> Vec<NextStepRecommendation> {
+        let target = task_id.unwrap_or("<TASK_ID>");
+        vec![
+            NextStepRecommendation::new(
+                NextStepPriority::Primary,
+                "GATE-4",
+                format!("trustkit task note --task {target} --kind attempt \"<SUMMARY>\""),
+                "Record a new tactical error, attempt, or decision note for the active task.",
+            ),
+            NextStepRecommendation::new(
+                NextStepPriority::Secondary,
+                "GATE-4",
+                format!("trustkit task complete {target}"),
+                "Complete the atomic task once tests pass and changes are committed.",
+            ),
+        ]
+    }
+
     pub fn for_all_waves_completed() -> Vec<NextStepRecommendation> {
         vec![
             NextStepRecommendation::new(

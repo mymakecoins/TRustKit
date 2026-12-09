@@ -1116,6 +1116,17 @@ tk task test TASK-001 --phase red</code></pre>
 
         <div class="code-container">
           <div class="code-header">
+            <span>3.1 Diario Tatico Efemero por Tarefa (state.db, status e context)</span>
+            <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
+          </div>
+          <pre><code># Registra erro transitorio, tentativa descartada ou decisao local da tarefa
+tk task note --task TASK-001 --kind error "falha de borrow checker"
+tk task note --task TASK-001 --kind attempt "abordagem descartada"
+tk task notes --task TASK-001 [--limit 20] [--all] [--json]</code></pre>
+        </div>
+
+        <div class="code-container">
+          <div class="code-header">
             <span>4. Desinchamento (simplify) e Revisao em Dois Eixos (Fase REFACTOR)</span>
             <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
           </div>

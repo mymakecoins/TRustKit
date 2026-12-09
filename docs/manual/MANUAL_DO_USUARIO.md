@@ -350,6 +350,14 @@ tk task test TASK-001 --phase red
 tk task test TASK-001 --phase green
 ```
 
+#### Passo 3.1: Diario Tatico Efemero de Execucao (`task note` / `task notes`)
+Durante a implementacao, erros transitorios, tentativas descartadas e decisoes locais podem ser registrados no `.trustkit/state.db` vinculados a tarefa ativa (e exibidos em `tk status` e `tk context slice`), sendo arquivados automaticamente ao concluir a tarefa ou fechar o ciclo:
+```bash
+tk task note --task TASK-001 --kind error "falha de borrow checker na interface"
+tk task note --task TASK-001 --kind attempt "tentativa com Rc falhou em Send+Sync"
+tk task notes --task TASK-001 [--limit 20] [--all] [--json]
+```
+
 #### Passo 4: Desinchamento (`simplify`) e Revisao de Codigo em Dois Eixos (Fase REFACTOR)
 ```bash
 # Audita anti-slop, deduplicacao contra o grafo AST e profundidade de modulos:

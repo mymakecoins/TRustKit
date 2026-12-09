@@ -393,6 +393,10 @@ trustkit task test TASK-001 --phase green
 # Auditoria anti-slop, deduplicacao AST e profundidade de modulos
 trustkit task simplify TASK-001 [--path &lt;CAMINHO&gt;]
 
+# Diario tatico efemero por tarefa no state.db (arquivado ao concluir tarefa/ciclo)
+trustkit task note --task TASK-001 --kind &lt;error|attempt|decision&gt; "&lt;MENSAGEM&gt;"
+trustkit task notes [--task TASK-001] [--limit 20] [--all] [--json]
+
 # Revisao semantica multi-angulo e juri multi-modelo do diff da tarefa
 trustkit task review TASK-001 --effort medium [--reviewer-agents gemini,codex]
 
@@ -532,6 +536,14 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
           <tr>
             <td><code>trustkit task test</code></td>
             <td>Fiscaliza o cumprimento obrigatorio do ciclo TDD (red e green).</td>
+          </tr>
+          <tr>
+            <td><code>trustkit task note</code></td>
+            <td>Registra nota tatica efemera (<code>error</code>, <code>attempt</code>, <code>decision</code>) no <code>state.db</code>.</td>
+          </tr>
+          <tr>
+            <td><code>trustkit task notes</code></td>
+            <td>Lista notas taticas ativas da tarefa ou ciclo (exibidas em <code>status</code> e <code>context</code>).</td>
           </tr>
           <tr>
             <td><code>trustkit task simplify</code></td>

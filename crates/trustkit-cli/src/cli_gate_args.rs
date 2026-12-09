@@ -32,6 +32,16 @@ pub enum TaskSubcommand {
         about = "Audit task or target files for unslop, duplication, and shallow module depth"
     )]
     Simplify(TaskSimplifyArgs),
+    #[command(
+        name = "note",
+        about = "Record an ephemeral tactical execution note (error, attempt, decision) for a task"
+    )]
+    Note(TaskNoteArgs),
+    #[command(
+        name = "notes",
+        about = "List tactical execution notes recorded for the active cycle or task"
+    )]
+    Notes(TaskNotesArgs),
 }
 
 #[derive(Args, Debug, PartialEq, Eq, Clone)]
@@ -131,6 +141,70 @@ pub struct TaskSimplifyArgs {
 
     #[arg(long, help = "Optional path to source file or directory to audit")]
     pub path: Option<String>,
+
+    #[arg(long, help = "Emit null-free JSON output")]
+    pub json: bool,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskNoteKindArg {
+    #[default]
+    #[value(name = "error")]
+    Error,
+    #[value(name = "attempt")]
+    Attempt,
+    #[value(name = "decision")]
+    Decision,
+}
+
+impl From<TaskNoteKindArg> for trustkit_core::entities::TaskNoteKind {
+    fn from(arg: TaskNoteKindArg) -> Self {
+        match arg {
+            TaskNoteKindArg::Error => Self::Error,
+            TaskNoteKindArg::Attempt => Self::Attempt,
+            TaskNoteKindArg::Decision => Self::Decision,
+        }
+    }
+}
+
+#[derive(Args, Debug, PartialEq, Eq, Clone, Default)]
+pub struct TaskNoteArgs {
+    #[arg(long = "task", help = "Atomic task identifier (e.g. TASK-001)")]
+    pub task: String,
+
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = TaskNoteKindArg::Error,
+        help = "Tactical note kind (error, attempt, decision)"
+    )]
+    pub kind: TaskNoteKindArg,
+
+    #[arg(help = "Tactical note message")]
+    pub message: String,
+
+    #[arg(long, help = "Emit null-free JSON output")]
+    pub json: bool,
+}
+
+#[derive(Args, Debug, PartialEq, Eq, Clone, Default)]
+pub struct TaskNotesArgs {
+    #[arg(
+        long = "task",
+        help = "Optional atomic task identifier filter (e.g. TASK-001)"
+    )]
+    pub task: Option<String>,
+
+    #[arg(
+        long,
+        default_value_t = 20,
+        help = "Maximum number of tactical notes to display"
+    )]
+    pub limit: usize,
+
+    #[arg(long, help = "Include archived notes from completed tasks")]
+    pub all: bool,
 
     #[arg(long, help = "Emit null-free JSON output")]
     pub json: bool,
