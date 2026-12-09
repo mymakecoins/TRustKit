@@ -84,7 +84,121 @@ impl AutonomousWaveOrchestrator {
         Self
     }
 
-    fn resolve_test_invocation(
+    /// Rejects incompatible test runner and target test file combinations before RED execution.
+    pub fn validate_test_runner_compatibility(
+        task_id: &str,
+        test_command: &str,
+        target_test_file: &str,
+    ) -> Result<(), DomainViolation> {
+        let lower_file = target_test_file.trim().to_ascii_lowercase();
+        if lower_file.is_empty() {
+            return Ok(());
+        }
+        let runner_bin = Path::new(test_command.trim())
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(test_command.trim())
+            .to_ascii_lowercase();
+
+        let is_js_runner = matches!(
+            runner_bin.as_str(),
+            "node" | "npm" | "pnpm" | "npx" | "yarn" | "bun" | "vitest" | "jest" | "tsx"
+        );
+        let is_rust_runner = matches!(runner_bin.as_str(), "cargo" | "rustc");
+        let is_python_runner = matches!(runner_bin.as_str(), "pytest" | "python" | "python3");
+        let is_go_runner = runner_bin == "go";
+
+        let incompatible = if lower_file.ends_with(".rs") {
+            is_js_runner || is_python_runner || is_go_runner
+        } else if lower_file.ends_with(".ts")
+            || lower_file.ends_with(".tsx")
+            || lower_file.ends_with(".js")
+            || lower_file.ends_with(".mjs")
+        {
+            is_rust_runner || is_python_runner || is_go_runner
+        } else if lower_file.ends_with(".py") {
+            is_rust_runner || is_js_runner || is_go_runner
+        } else if lower_file.ends_with(".go") {
+            is_rust_runner || is_js_runner || is_python_runner
+        } else {
+            false
+        };
+
+        if incompatible {
+            return Err(DomainViolation::TddLifecycleViolation {
+                task_id: task_id.to_string(),
+                reason: format!(
+                    "Incompatible test runner '{test_command}' for target test file '{target_test_file}'"
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Captures a deterministic fingerprint of git HEAD and working-tree file contents.
+    pub fn capture_worktree_change_fingerprint(worktree_root: &Path) -> Option<String> {
+        let inside = std::process::Command::new("git")
+            .args(["rev-parse", "--is-inside-work-tree"])
+            .current_dir(worktree_root)
+            .output()
+            .ok()?;
+        if !inside.status.success() {
+            return None;
+        }
+
+        let head = std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(worktree_root)
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+
+        let status = std::process::Command::new("git")
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .current_dir(worktree_root)
+            .output()
+            .ok()?;
+        if !status.status.success() {
+            return None;
+        }
+
+        let mut fp = format!("HEAD:{head}\n");
+        let status_text = String::from_utf8_lossy(&status.stdout);
+        for line in status_text.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let rel = line.get(3..).unwrap_or("").trim();
+            let rel_clean = rel.split(" -> ").last().unwrap_or(rel).trim_matches('"');
+            if rel_clean.starts_with(".trustkit/")
+                || rel_clean == ".trustkit"
+                || rel_clean.starts_with("target/")
+                || rel_clean == "target"
+                || rel_clean.starts_with("node_modules/")
+                || rel_clean == "node_modules"
+            {
+                continue;
+            }
+            let full = worktree_root.join(rel_clean);
+            let content_hash = if full.is_file() {
+                let bytes = std::fs::read(&full).unwrap_or_default();
+                let mut h: u64 = 0xcbf29ce484222325;
+                for b in &bytes {
+                    h ^= u64::from(*b);
+                    h = h.wrapping_mul(0x100000001b3);
+                }
+                format!("{}:{h:016x}", bytes.len())
+            } else {
+                "missing".to_string()
+            };
+            fp.push_str(&format!("{line}|{content_hash}\n"));
+        }
+        Some(fp)
+    }
+
+    pub fn resolve_test_invocation(
         worktree_root: &Path,
         target_test_file: &str,
         task_id: &str,
@@ -310,6 +424,11 @@ impl AutonomousWaveOrchestrator {
                     &task.target_test_file,
                     &task.task_id,
                 );
+                Self::validate_test_runner_compatibility(
+                    &task.task_id,
+                    &test_command,
+                    &task.target_test_file,
+                )?;
 
                 // Step 1: Ensure RED phase is verified
                 let current_task = deps
@@ -364,6 +483,8 @@ impl AutonomousWaveOrchestrator {
 
                 // Step 1.5: Dispatch Builder Agent between RED and GREEN (TASK-007 / RF-007)
                 if let Some(dispatcher) = deps.builder_dispatcher {
+                    let pre_builder_fp =
+                        Self::capture_worktree_change_fingerprint(Path::new(&worktree_path));
                     dispatcher.dispatch_builder_in_worktree(
                         req.cycle_id,
                         &task.task_id,
@@ -371,6 +492,19 @@ impl AutonomousWaveOrchestrator {
                         &task.target_test_file,
                         &task.expected_files,
                     )?;
+                    let post_builder_fp =
+                        Self::capture_worktree_change_fingerprint(Path::new(&worktree_path));
+                    if let (Some(before), Some(after)) = (pre_builder_fp, post_builder_fp)
+                        && before == after
+                    {
+                        return Err(DomainViolation::InfrastructureBoundaryFault {
+                            subsystem: "builder_agent_dispatcher".to_string(),
+                            details: format!(
+                                "Builder agent exited with code 0 for {} in '{}' without modifying or creating any files.",
+                                task.task_id, worktree_path
+                            ),
+                        });
+                    }
                     emit(AutoExecutionEvent::TaskStageUpdated {
                         scope_label: scope_label.to_string(),
                         task_id: task.task_id.clone(),
