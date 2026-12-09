@@ -294,6 +294,55 @@ fn test_parse_hook_pre_tool() {
 }
 
 #[test]
+fn test_parse_hook_session_lifecycle_subcommands() {
+    let ss = Cli::try_parse_from([
+        "trustkit",
+        "hook",
+        "session-start",
+        "--notes-limit",
+        "5",
+        "--json",
+    ])
+    .expect("parse hook session-start");
+    assert!(ss.is_json_mode());
+    assert_eq!(
+        ss.command,
+        Command::Hook(HookArgs {
+            action: HookSubcommand::SessionStart(SessionHookArgs {
+                notes_limit: 5,
+                json: true,
+            })
+        })
+    );
+
+    let ps = Cli::try_parse_from(["trustkit", "hook", "prompt-submit", "--json"])
+        .expect("parse hook prompt-submit");
+    assert!(ps.is_json_mode());
+    assert_eq!(
+        ps.command,
+        Command::Hook(HookArgs {
+            action: HookSubcommand::PromptSubmit(SessionHookArgs {
+                notes_limit: 3,
+                json: true,
+            })
+        })
+    );
+
+    let stop = Cli::try_parse_from(["trustkit", "hook", "stop", "--stop-hook-active", "--json"])
+        .expect("parse hook stop");
+    assert!(stop.is_json_mode());
+    assert_eq!(
+        stop.command,
+        Command::Hook(HookArgs {
+            action: HookSubcommand::Stop(StopHookArgs {
+                stop_hook_active: true,
+                json: true,
+            })
+        })
+    );
+}
+
+#[test]
 fn test_parse_init_with_milestone() {
     let args = [
         "trustkit",

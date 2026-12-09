@@ -1544,14 +1544,17 @@ tk context slice --file crates/trustkit-core/src/entities.rs --hops 2 --strategy
 
       <!-- 4.4 Fast Hooks -->
       <div id="fast-hooks">
-        <h3>4.4 Protecao Proativa com Fast Hooks (<code>trustkit hook</code> / <code>tk hook</code>)</h3>
-        <p>Interceptador de chamadas shell que atua em menos de 3 milissegundos para barrar acoes proibidas.</p>
+        <h3>4.4 Protecao Proativa e Hooks de Ciclo de Sessao (<code>trustkit hook</code> / <code>tk hook</code>)</h3>
+        <p>Hooks deterministicos de ciclo de sessao (<code>SessionStart</code>, <code>UserPromptSubmit</code> e <code>Stop</code>) e interceptador <code>PreToolUse</code> (&lt; 3ms) para prevenir <em>context rot</em> e barrar acoes proibidas.</p>
         
         <div class="code-container">
-          <div class="code-header"><span>Execucao de Hook</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
-          <pre><code>tk hook pre-tool --command "git add ."</code></pre>
+          <div class="code-header"><span>Execucao de Hooks</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
+          <pre><code>tk hook session-start [--notes-limit 3] [--json]
+tk hook prompt-submit [--notes-limit 3] [--json]
+tk hook stop [--stop-hook-active] [--json]
+tk hook pre-tool --command "git add ."</code></pre>
         </div>
-        <p>Comandos destrutivos como <code>git stash</code>, <code>git reset --hard</code> ou commits contendo emojis sao interceptados antes da execucao.</p>
+        <p>Comandos destrutivos como <code>git stash</code>, <code>git reset --hard</code> ou commits contendo emojis sao interceptados antes da execucao; no encerramento (<code>stop</code>), tarefas <code>in_progress</code> sao sinalizadas de forma deterministica sem travar repositorios sem ciclo ativo.</p>
       </div>
 
       <!-- 4.5 Servidor MCP (23 Ferramentas) -->

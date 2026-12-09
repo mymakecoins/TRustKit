@@ -386,5 +386,5 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit audit security` | Executa auditoria de seguranca pre-release em 6 fases. |
 | `trustkit memory` | Gerencia notas, links e busca semantica FTS5 na memoria perene. |
 | `trustkit graph` | Analisa grafo de dependencias AST, acoplamento e saude arquitetural. |
-| `trustkit hook` | Rota ultrarrapida (< 3ms) para interceptacao sincrona de comandos de terminal. |
+| `trustkit hook` | Hooks deterministicos de ciclo de sessao (`session-start`, `prompt-submit`, `stop`) e interceptacao `pre-tool` (< 3ms). |
 | `trustkit update` | Auto-atualizacao nativa com disjuntor semantico AST (`tk update [--check|--force]`). |

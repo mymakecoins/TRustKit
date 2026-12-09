@@ -620,15 +620,18 @@ tk context slice --file crates/trustkit-core/src/lib.rs --budget 500
 tk context slice --file crates/trustkit-core/src/entities.rs --hops 2 --strategy bfs --budget 800
 ```
 
-### 4.4 Protecao Proativa com Fast Hooks (`tk hook`)
+### 4.4 Protecao Proativa e Hooks de Ciclo de Sessao (`tk hook`)
 
-Interceptador de chamadas de ferramentas agênticas que roda em microssegundos:
+Interceptador sincrono e hooks de ciclo de sessao (`SessionStart`, `UserPromptSubmit`, `PreToolUse` e `Stop`) para prevencao de *context rot* e protecao contra acoes proibidas:
 
 ```bash
+tk hook session-start [--notes-limit 3] [--json]
+tk hook prompt-submit [--notes-limit 3] [--json]
+tk hook stop [--stop-hook-active] [--json]
 tk hook pre-tool --command "git add ."
 ```
 
-Bloqueia comandos perigosos (`git stash`, `git reset --hard`) e commits com emojis ou trailers de IA antes da execucao.
+Bloqueia comandos perigosos (`git stash`, `git reset --hard`) e commits com emojis ou trailers de IA antes da execucao, reinjeta o foco do ciclo ativo a cada turno e sinaliza tarefas `in_progress` antes de encerrar a sessao (permitindo saida limpa sem ruido quando nao houver ciclo ativo).
 
 ### 4.5 Servidor Nativo MCP — 23 Ferramentas Expostas (`tk mcp`)
 

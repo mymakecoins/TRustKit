@@ -16,6 +16,7 @@ pub mod gate_presenter;
 pub mod milestones_presenter;
 pub mod next_step_presenter;
 pub mod presenter;
+pub mod session_hook_presenter;
 pub mod update_presenter;
 pub mod wave_board_cli_commands;
 pub mod wave_board_command_dispatcher;

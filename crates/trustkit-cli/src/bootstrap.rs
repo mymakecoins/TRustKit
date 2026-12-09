@@ -29,6 +29,13 @@ impl FastSyncBootstrap {
             Command::Status(args) => status_cmd::execute(args, json_mode),
             Command::Hook(HookArgs { action }) => match action {
                 HookSubcommand::PreTool(args) => hook_cmd::execute_pre_tool(args, json_mode),
+                HookSubcommand::SessionStart(args) => {
+                    hook_cmd::execute_session_start(args, json_mode)
+                }
+                HookSubcommand::PromptSubmit(args) => {
+                    hook_cmd::execute_prompt_submit(args, json_mode)
+                }
+                HookSubcommand::Stop(args) => hook_cmd::execute_stop(args, json_mode),
             },
             Command::Spec(SpecArgs { action }) => match action {
                 SpecSubcommand::Prompt(args) => spec_prompt_cmd::execute(args, json_mode),

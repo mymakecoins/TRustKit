@@ -364,9 +364,19 @@ trustkit context slice --file crates/trustkit-core/src/lib.rs --budget 500 [--js
 trustkit context slice --file crates/trustkit-core/src/entities.rs --hops 2 --strategy bfs --budget 600 [--json]
 ```
 
-### Pre-Tool e Post-Tool Fast Hooks (< 3ms)
-Interceptam ferramentas de agentes em tempo real para impedir acoes destrutivas antes da execucao:
+### Ciclo de Sessao, Pre-Tool e Post-Tool Fast Hooks
+Hooks deterministicos previnem *context rot* entre turnos e interceptam acoes destrutivas antes da execucao:
 ```bash
+# Reinjeta resumo compacto do ciclo ativo e NEXT STEP no SessionStart
+trustkit hook session-start [--notes-limit 3] [--json]
+
+# Reinjeta foco operacional enxuto e erros recentes no UserPromptSubmit
+trustkit hook prompt-submit [--notes-limit 3] [--json]
+
+# Verifica tarefas in_progress ou pendencias abertas antes do Stop
+trustkit hook stop [--stop-hook-active] [--json]
+
+# Intercepta comandos shell no PreToolUse (< 3ms)
 trustkit hook pre-tool --command "<COMANDO>" [--json]
 ```
 Bloqueia automaticamente:
@@ -434,6 +444,7 @@ Detected Environments: Antigravity, Claude Code, Codex
    - Subagentes dedicados em `.claude/agents/` (`gauntlet-critic.md`, `spec-reviewer.md`).
 
 3. Hooks & Guardrails (14/14 pts):
+   - Session Lifecycle Hooks (`SessionStart`, `UserPromptSubmit`, `Stop`): Recuperacao de contexto, reinjecao de foco por turno e bloqueio deterministico de `in_progress` no encerramento via `skills/trustkit-sdd/scripts/trustkit-session-start.sh`, `trustkit-prompt-submit.sh` e `trustkit-stop.sh`.
    - Gate Hook (`PreToolUse`): Interceptação de comandos perigosos via `skills/trustkit-sdd/scripts/trustkit-pre-tool.sh` integrado a `trustkit hook pre-tool` (< 3ms).
    - Feedback Hook (`PostToolUse`): Validação automática de integridade e formatação via `skills/trustkit-sdd/scripts/trustkit-post-tool.sh`.
    - Configuração formal padronizada em `.claude/settings.json`.

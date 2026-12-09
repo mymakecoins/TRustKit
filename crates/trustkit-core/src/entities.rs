@@ -18,6 +18,7 @@ pub mod harness_retro_engine {
 pub use crate::harness_retro_engine::HarnessRetroEngine;
 pub use crate::issue_76::*;
 pub use crate::issue_77::*;
+pub use crate::issue_78::*;
 pub use crate::knowledge_entities::*;
 pub use crate::milestone_entities::*;
 pub use crate::next_step_guidance::*;
