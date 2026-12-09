@@ -226,7 +226,15 @@ pub fn execute_review_with_db(
     Ok(DomainOutcome::Success)
 }
 
-fn resolve_task_working_dir(db_path: &Path, task_id: &str) -> std::path::PathBuf {
+fn has_project_manifest(dir: &Path) -> bool {
+    dir.join("Cargo.toml").is_file()
+        || dir.join("package.json").is_file()
+        || dir.join("tsconfig.json").is_file()
+        || dir.join("pyproject.toml").is_file()
+        || dir.join("go.mod").is_file()
+}
+
+fn resolve_task_working_dir(db_path: &Path, spec_dir: &str, task_id: &str) -> std::path::PathBuf {
     let trustkit_dir = db_path.parent().unwrap_or_else(|| Path::new("."));
     let repo_root = if trustkit_dir.file_name().and_then(|n| n.to_str()) == Some(".trustkit") {
         trustkit_dir.parent().unwrap_or_else(|| Path::new("."))
@@ -235,10 +243,13 @@ fn resolve_task_working_dir(db_path: &Path, task_id: &str) -> std::path::PathBuf
     };
     let worktree_dir = repo_root.join(".trustkit").join("worktrees").join(task_id);
     if worktree_dir.is_dir() {
-        worktree_dir
-    } else {
-        repo_root.to_path_buf()
+        return worktree_dir;
     }
+    let spec_path = Path::new(spec_dir);
+    if !has_project_manifest(repo_root) && has_project_manifest(spec_path) {
+        return spec_path.to_path_buf();
+    }
+    repo_root.to_path_buf()
 }
 
 pub fn execute_test_with_db(
@@ -276,7 +287,7 @@ pub fn execute_test_with_deps(
     };
 
     let phase = TddPhase::from(args.phase);
-    let working_dir_path = resolve_task_working_dir(db_path, &args.task_id);
+    let working_dir_path = resolve_task_working_dir(db_path, &active_cycle.spec_dir, &args.task_id);
     let working_dir = working_dir_path.to_string_lossy().to_string();
     let now_iso = current_timestamp_iso();
     let target_test_file = repo
