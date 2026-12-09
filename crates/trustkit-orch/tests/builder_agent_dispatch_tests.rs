@@ -224,7 +224,9 @@ fn test_builder_agent_dispatcher_materializes_expected_files() {
     let dir = tempdir().expect("tempdir");
     let wt_path = dir.path().to_str().expect("path");
     let dispatcher = BuilderAgentDispatcher::new()
-        .with_agent_command("echo builder-done")
+        .with_agent_command(
+            "sh -c 'echo \"pub fn ok() {}\" >> crates/trustkit-orch/src/new_mod.rs'",
+        )
         .with_cargo_target_dir_prefix("target/test_isolated");
 
     let expected = vec![
@@ -330,7 +332,9 @@ fn test_builder_agent_dispatcher_never_rewrites_red_test_assertions() {
     let original_red_test = "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('red', () => {\n  assert.fail('TASK RED ASSERTION: TASK-001 not implemented yet');\n});\n";
     std::fs::write(&test_full, original_red_test).expect("write red test");
 
-    let dispatcher = BuilderAgentDispatcher::new().with_agent_command("true");
+    let dispatcher = BuilderAgentDispatcher::new().with_agent_command(
+        "sh -c 'mkdir -p src && echo \"export const ok = true;\" > src/impl.ts'",
+    );
     let outcome = dispatcher
         .dispatch_builder_in_worktree("cyc-1", "TASK-001", wt_path, test_rel, &[])
         .expect("dispatch with agent_command should run");
@@ -519,6 +523,35 @@ fn test_builder_agent_dispatcher_propagates_non_zero_agent_exit_code() {
     let msg = res.unwrap_err().to_string();
     assert!(msg.contains("42"), "Must include exit code: {msg}");
     assert!(msg.contains("agent-err"), "Must include stderr: {msg}");
+}
+
+#[test]
+fn test_builder_agent_dispatcher_rejects_silent_noop_agent() {
+    let dir = tempdir().expect("tempdir");
+    let wt_path = dir.path().to_str().expect("path");
+    let dispatcher = BuilderAgentDispatcher::new().with_agent_command("true");
+
+    let res = dispatcher.dispatch_builder_in_worktree(
+        "cyc-1",
+        "TASK-001",
+        wt_path,
+        "tests/m01.test.ts",
+        &["src/m01.ts".to_string()],
+    );
+    assert!(
+        res.is_err(),
+        "Builder agent exiting 0 without modifying or creating any real file beyond placeholders must fail"
+    );
+    match res {
+        Err(DomainViolation::InfrastructureBoundaryFault { subsystem, details }) => {
+            assert_eq!(subsystem, "builder_agent_dispatcher");
+            assert!(
+                details.contains("no-op") || details.contains("without modifying"),
+                "Unexpected details: {details}"
+            );
+        }
+        other => panic!("Expected InfrastructureBoundaryFault, got {other:?}"),
+    }
 }
 
 struct MockJurySupervisor {

@@ -867,7 +867,8 @@ tk update --force</code></pre>
           <span>Terminal (Bash)</span>
           <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
         </div>
-        <pre><code>tk status</code></pre>
+        <pre><code>tk status
+tk status --compact [--json]</code></pre>
       </div>
       <div class="code-container">
         <div class="code-header"><span>Saida Esperada (Modo Humano via tk status)</span></div>
@@ -1112,6 +1113,17 @@ tk task test TASK-001 --phase red</code></pre>
             <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
           </div>
           <pre><code>tk task test TASK-001 --phase green</code></pre>
+        </div>
+
+        <div class="code-container">
+          <div class="code-header">
+            <span>3.1 Diario Tatico Efemero por Tarefa (state.db, status e context)</span>
+            <button class="btn-copy" onclick="copyCode(this)">Copiar</button>
+          </div>
+          <pre><code># Registra erro transitorio, tentativa descartada ou decisao local da tarefa
+tk task note --task TASK-001 --kind error "falha de borrow checker"
+tk task note --task TASK-001 --kind attempt "abordagem descartada"
+tk task notes --task TASK-001 [--limit 20] [--all] [--json]</code></pre>
         </div>
 
         <div class="code-container">
@@ -1513,12 +1525,16 @@ tk graph explain --node "crates/trustkit-core/src/entities.rs::SddCycle"</code><
 
       <!-- 4.3 Fatiamento de Contexto -->
       <div id="fatiamento-contexto">
-        <h3>4.3 Fatiamento Cirurgico de Contexto (<code>trustkit context</code> / <code>tk context</code>)</h3>
-        <p>Extrai apenas as assinaturas, interfaces e tipos necessarios para alimentar prompts de IA sem exceder janelas de contexto.</p>
+        <h3>4.3 Contexto Enxuto de Sessao e Fatiamento Cirurgico (<code>trustkit context</code> / <code>tk context</code>)</h3>
+        <p>Reinjeta instantaneamente o estado vivo da sessao (&lt; 250 tokens) apos compactacao ou <code>/clear</code>, ou extrai apenas as assinaturas, interfaces e tipos necessarios para alimentar prompts de IA.</p>
         
         <div class="code-container">
-          <div class="code-header"><span>Exemplos de Fatiamento</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
-          <pre><code># Fatiamento classico por arquivo com orcamento de tokens
+          <div class="code-header"><span>Reinjecao Enxuta e Exemplos de Fatiamento</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
+          <pre><code># Reinjecao enxuta da sessao (ciclo ativo, gate, tarefa corrente, notas e NEXT STEP)
+tk context [--notes-limit 3] [--json]
+tk status --compact [--json]
+
+# Fatiamento classico por arquivo com orcamento de tokens
 tk context slice --file crates/trustkit-core/src/lib.rs --budget 500
 
 # Fatiamento multi-hop guiado pelo grafo estrutural (BFS)
@@ -1528,14 +1544,17 @@ tk context slice --file crates/trustkit-core/src/entities.rs --hops 2 --strategy
 
       <!-- 4.4 Fast Hooks -->
       <div id="fast-hooks">
-        <h3>4.4 Protecao Proativa com Fast Hooks (<code>trustkit hook</code> / <code>tk hook</code>)</h3>
-        <p>Interceptador de chamadas shell que atua em menos de 3 milissegundos para barrar acoes proibidas.</p>
+        <h3>4.4 Protecao Proativa e Hooks de Ciclo de Sessao (<code>trustkit hook</code> / <code>tk hook</code>)</h3>
+        <p>Hooks deterministicos de ciclo de sessao (<code>SessionStart</code>, <code>UserPromptSubmit</code> e <code>Stop</code>) e interceptador <code>PreToolUse</code> (&lt; 3ms) para prevenir <em>context rot</em> e barrar acoes proibidas.</p>
         
         <div class="code-container">
-          <div class="code-header"><span>Execucao de Hook</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
-          <pre><code>tk hook pre-tool --command "git add ."</code></pre>
+          <div class="code-header"><span>Execucao de Hooks</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
+          <pre><code>tk hook session-start [--notes-limit 3] [--json]
+tk hook prompt-submit [--notes-limit 3] [--json]
+tk hook stop [--stop-hook-active] [--json]
+tk hook pre-tool --command "git add ."</code></pre>
         </div>
-        <p>Comandos destrutivos como <code>git stash</code>, <code>git reset --hard</code> ou commits contendo emojis sao interceptados antes da execucao.</p>
+        <p>Comandos destrutivos como <code>git stash</code>, <code>git reset --hard</code> ou commits contendo emojis sao interceptados antes da execucao; no encerramento (<code>stop</code>), tarefas <code>in_progress</code> sao sinalizadas de forma deterministica sem travar repositorios sem ciclo ativo.</p>
       </div>
 
       <!-- 4.5 Servidor MCP (23 Ferramentas) -->

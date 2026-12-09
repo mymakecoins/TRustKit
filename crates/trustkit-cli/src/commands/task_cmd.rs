@@ -155,6 +155,12 @@ pub fn execute_with_db(
         TaskSubcommand::Simplify(simplify_args) => {
             super::task_simplify_cmd::execute_simplify_with_db(simplify_args, json_mode, db_path)
         }
+        TaskSubcommand::Note(note_args) => {
+            super::task_note_cmd::execute_note_with_db(note_args, json_mode, db_path)
+        }
+        TaskSubcommand::Notes(notes_args) => {
+            super::task_note_cmd::execute_notes_with_db(notes_args, json_mode, db_path)
+        }
     }
 }
 
@@ -226,57 +232,30 @@ pub fn execute_review_with_db(
     Ok(DomainOutcome::Success)
 }
 
-fn resolve_task_test_args(
-    repo: &SqliteWalRepositoryAdapter,
-    cycle_id: &str,
-    task_id: &str,
-) -> Vec<String> {
-    if let Ok(Some(task)) = repo.find_atomic_task(cycle_id, task_id)
-        && !task.target_test_file.is_empty()
-    {
-        let path = Path::new(&task.target_test_file);
-        let pkg = if task.target_test_file.starts_with("crates/") {
-            path.iter().nth(1).and_then(|s| s.to_str())
-        } else {
-            None
-        };
+fn has_project_manifest(dir: &Path) -> bool {
+    dir.join("Cargo.toml").is_file()
+        || dir.join("package.json").is_file()
+        || dir.join("tsconfig.json").is_file()
+        || dir.join("pyproject.toml").is_file()
+        || dir.join("go.mod").is_file()
+}
 
-        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            let mut args = vec!["test".to_string()];
-            if let Some(p) = pkg {
-                args.push("-p".to_string());
-                args.push(p.to_string());
-            }
-            if task.target_test_file.contains("/tests/")
-                || task.target_test_file.starts_with("tests/")
-            {
-                args.push("--test".to_string());
-                args.push(stem.to_string());
-            } else if task.target_test_file.contains("/src/")
-                || task.target_test_file.starts_with("src/")
-            {
-                args.push("--lib".to_string());
-                let filter = stem
-                    .trim_end_matches("_tests")
-                    .trim_end_matches("_test")
-                    .replace('-', "_");
-                args.push(if filter.is_empty() {
-                    stem.replace('-', "_")
-                } else {
-                    filter
-                });
-            } else {
-                args.push("--".to_string());
-                args.push(stem.replace('-', "_"));
-            }
-            return args;
-        }
+fn resolve_task_working_dir(db_path: &Path, spec_dir: &str, task_id: &str) -> std::path::PathBuf {
+    let trustkit_dir = db_path.parent().unwrap_or_else(|| Path::new("."));
+    let repo_root = if trustkit_dir.file_name().and_then(|n| n.to_str()) == Some(".trustkit") {
+        trustkit_dir.parent().unwrap_or_else(|| Path::new("."))
+    } else {
+        trustkit_dir
+    };
+    let worktree_dir = repo_root.join(".trustkit").join("worktrees").join(task_id);
+    if worktree_dir.is_dir() {
+        return worktree_dir;
     }
-    vec![
-        "test".to_string(),
-        "--".to_string(),
-        task_id.to_lowercase().replace('-', "_"),
-    ]
+    let spec_path = Path::new(spec_dir);
+    if !has_project_manifest(repo_root) && has_project_manifest(spec_path) {
+        return spec_path.to_path_buf();
+    }
+    repo_root.to_path_buf()
 }
 
 pub fn execute_test_with_db(
@@ -314,15 +293,32 @@ pub fn execute_test_with_deps(
     };
 
     let phase = TddPhase::from(args.phase);
-    let working_dir = active_cycle.spec_dir.clone();
+    let working_dir_path = resolve_task_working_dir(db_path, &active_cycle.spec_dir, &args.task_id);
+    let working_dir = working_dir_path.to_string_lossy().to_string();
     let now_iso = current_timestamp_iso();
-    let test_args = resolve_task_test_args(&repo, &active_cycle.cycle_id, &args.task_id);
+    let target_test_file = repo
+        .find_atomic_task(&active_cycle.cycle_id, &args.task_id)
+        .ok()
+        .flatten()
+        .map(|t| t.target_test_file)
+        .unwrap_or_default();
+    let (test_command, test_args) =
+        trustkit_orch::AutonomousWaveOrchestrator::resolve_test_invocation(
+            &working_dir_path,
+            &target_test_file,
+            &args.task_id,
+        );
+    trustkit_orch::AutonomousWaveOrchestrator::validate_test_runner_compatibility(
+        &args.task_id,
+        &test_command,
+        &target_test_file,
+    )?;
 
     let request = RecordTddPhaseRequest {
         cycle_id: active_cycle.cycle_id.clone(),
         task_id: args.task_id.clone(),
         phase,
-        test_command: "cargo".to_string(),
+        test_command,
         test_args,
         working_dir,
         timeout_ms: 60_000,

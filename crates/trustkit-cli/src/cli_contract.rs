@@ -36,6 +36,9 @@ impl Cli {
             Command::Status(args) => args.json,
             Command::Hook(HookArgs { action }) => match action {
                 HookSubcommand::PreTool(args) => args.json,
+                HookSubcommand::SessionStart(args) => args.json,
+                HookSubcommand::PromptSubmit(args) => args.json,
+                HookSubcommand::Stop(args) => args.json,
             },
             Command::Spec(SpecArgs { action }) => match action {
                 SpecSubcommand::Prompt(args) => args.json,
@@ -63,14 +66,17 @@ impl Cli {
                 GauntletSubcommand::AstAudit(args) => args.json,
                 GauntletSubcommand::Run(args) => args.json,
             },
-            Command::Context(ContextArgs { action }) => match action {
-                ContextSubcommand::Slice(args) => args.json,
+            Command::Context(args) => match &args.action {
+                Some(ContextSubcommand::Slice(slice_args)) => args.json || slice_args.json,
+                None => args.json,
             },
             Command::Task(TaskArgs { action }) => match action {
                 TaskSubcommand::Test(args) => args.json,
                 TaskSubcommand::Review(args) => args.json,
                 TaskSubcommand::Complete(args) => args.json,
                 TaskSubcommand::Simplify(args) => args.json,
+                TaskSubcommand::Note(args) => args.json,
+                TaskSubcommand::Notes(args) => args.json,
             },
             Command::Doctor(args) => args.json,
             Command::Done(args) => args.json,
@@ -128,7 +134,7 @@ pub enum Command {
     #[command(about = "Query active cycle status and health diagnostics")]
     Status(StatusArgs),
 
-    #[command(about = "Hook lifecycle commands for pre/post tool execution")]
+    #[command(about = "Hook lifecycle commands for session, prompt, pre-tool, and stop governance")]
     Hook(HookArgs),
 
     #[command(about = "Manage and govern Specification V2 lifecycle (Gates 1 & 2)")]
@@ -166,7 +172,9 @@ pub enum Command {
     #[command(about = "TRustKit Model Context Protocol (MCP) server lifecycle")]
     Mcp(McpArgs),
 
-    #[command(about = "Context slicing utilities for builder agent prompts")]
+    #[command(
+        about = "Inject compact session context or slice AST context within budget for builder agents"
+    )]
     Context(ContextArgs),
 
     #[command(about = "Manage and query persistent project knowledge memory (.trustkit/wiki)")]
@@ -213,6 +221,12 @@ pub struct InitArgs {
 
 #[derive(Args, Debug, PartialEq, Eq, Default)]
 pub struct StatusArgs {
+    #[arg(
+        long,
+        help = "Emit ultra-compact session context snapshot (< 250 tokens)"
+    )]
+    pub compact: bool,
+
     #[arg(long, help = "Emit null-free JSON output")]
     pub json: bool,
 }
@@ -230,6 +244,49 @@ pub enum HookSubcommand {
         about = "Intercept and evaluate shell commands before execution"
     )]
     PreTool(PreToolArgs),
+
+    #[command(
+        name = "session-start",
+        about = "Reinject compact SDD cycle context and NEXT STEP on SessionStart"
+    )]
+    SessionStart(SessionHookArgs),
+
+    #[command(
+        name = "prompt-submit",
+        about = "Reinject lean operational focus and recent errors on UserPromptSubmit"
+    )]
+    PromptSubmit(SessionHookArgs),
+
+    #[command(
+        name = "stop",
+        about = "Verify open in-progress tasks or pending cycle work before Stop"
+    )]
+    Stop(StopHookArgs),
+}
+
+#[derive(Args, Debug, PartialEq, Eq, Default)]
+pub struct SessionHookArgs {
+    #[arg(
+        long,
+        default_value_t = 3,
+        help = "Maximum number of tactical notes to surface"
+    )]
+    pub notes_limit: usize,
+
+    #[arg(long, help = "Emit null-free JSON output")]
+    pub json: bool,
+}
+
+#[derive(Args, Debug, PartialEq, Eq, Default)]
+pub struct StopHookArgs {
+    #[arg(
+        long,
+        help = "Indicate that a stop hook has already re-entered (downgrades block to warn)"
+    )]
+    pub stop_hook_active: bool,
+
+    #[arg(long, help = "Emit null-free JSON output")]
+    pub json: bool,
 }
 
 #[derive(Args, Debug, PartialEq, Eq)]

@@ -202,6 +202,10 @@ trustkit task test <TASK_ID> --phase green [--json]
 # Deterministic anti-slop, AST deduplication, and shallow module depth audit (Gate 4 Refactor)
 trustkit task simplify <TASK_ID> [--path <PATH>] [--json]
 
+# Ephemeral tactical task execution diary in state.db (record and list error, attempt, decision)
+trustkit task note --task <TASK_ID> --kind <error|attempt|decision> "<MESSAGE>" [--json]
+trustkit task notes [--task <TASK_ID>] [--limit 20] [--all] [--json]
+
 # Run multi-angle semantic code review in the REFACTOR phase (with multi-model consensus jury)
 trustkit task review <TASK_ID> [--effort medium] [--reviewer-agents gemini,codex] [--json]
 
@@ -341,9 +345,13 @@ The graph engine extracts and maintains a complete dependency topology spanning 
 
 ## 7. Context Slicing & Fast Hooks
 
-### AST & Graph-Guided Context Slicing
-Prunes and packages relevant code definitions to feed builder agent prompts without exhausting token budgets:
+### Compact Session Context Reinjection & AST/Graph-Guided Slicing
+Instantly reinjects live session state (< 250 tokens in ASCII or deterministic null-free JSON) after context compaction or `/clear`, and slices relevant code definitions for builder agent prompts:
 ```bash
+# Compact session context snapshot (active cycle, gate, focus task, notes, and NEXT STEP)
+trustkit context [--notes-limit 3] [--json]
+trustkit status --compact [--json]
+
 # Classic single-file signature slicing with token budget
 trustkit context slice --file crates/trustkit-core/src/lib.rs --budget 500 [--json]
 
@@ -351,9 +359,19 @@ trustkit context slice --file crates/trustkit-core/src/lib.rs --budget 500 [--js
 trustkit context slice --file crates/trustkit-core/src/entities.rs --hops 2 --strategy bfs --budget 600 [--json]
 ```
 
-### Pre-Tool & Post-Tool Fast Hooks (< 3ms)
-Synchronously intercepts agent tool calls to block destructive actions before execution:
+### Session Lifecycle, Pre-Tool & Post-Tool Fast Hooks
+Deterministic hooks prevent context rot across turns and block destructive actions before execution:
 ```bash
+# Re-inject compact active cycle state and NEXT STEP at SessionStart
+trustkit hook session-start [--notes-limit 3] [--json]
+
+# Re-inject lean operational focus and recent error notes at UserPromptSubmit
+trustkit hook prompt-submit [--notes-limit 3] [--json]
+
+# Verify in_progress tasks or pending cycle work before Stop
+trustkit hook stop [--stop-hook-active] [--json]
+
+# Synchronously intercept shell commands at PreToolUse (< 3ms)
 trustkit hook pre-tool --command "<COMMAND>" [--json]
 ```
 Automatically blocks:
@@ -421,6 +439,7 @@ Detected Environments: Antigravity, Claude Code, Codex
    - Dedicated subagents in `.claude/agents/` (`gauntlet-critic.md`, `spec-reviewer.md`).
 
 3. Hooks & Guardrails (14/14 pts):
+   - Session Lifecycle Hooks (`SessionStart`, `UserPromptSubmit`, `Stop`): Context recovery, turn focus reinjection, and `in_progress` stop guard via `skills/trustkit-sdd/scripts/trustkit-session-start.sh`, `trustkit-prompt-submit.sh`, and `trustkit-stop.sh`.
    - Gate Hook (`PreToolUse`): Intercepts dangerous operations via `skills/trustkit-sdd/scripts/trustkit-pre-tool.sh` integrated with `trustkit hook pre-tool` (< 3ms).
    - Feedback Hook (`PostToolUse`): Mechanical code formatting and invariant verification via `skills/trustkit-sdd/scripts/trustkit-post-tool.sh`.
    - Standardized configuration in `.claude/settings.json`.

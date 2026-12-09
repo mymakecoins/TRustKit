@@ -9,11 +9,35 @@ use crate::error_handler::DomainOutcome;
 use serde::Serialize;
 use std::path::Path;
 use trustkit_ast::{GraphContextSlicer, TreeSitterAstAuditorAdapter};
-use trustkit_core::entities::{GraphTraversalOutcome, TraversalMode};
+use trustkit_core::entities::{
+    DEFAULT_STATUS_NOTES_LIMIT, GraphTraversalOutcome, TaskExecutionNote, TraversalMode,
+};
 use trustkit_core::errors::DomainViolation;
-use trustkit_core::ports::StructuralGraphRepositoryPort;
+use trustkit_core::ports::{CycleEvidenceRepositoryPort, StructuralGraphRepositoryPort};
+use trustkit_core::special_cases::ActiveCycleLookup;
 use trustkit_core::use_cases::slice_ast_context::{self, SliceAstContextRequest};
-use trustkit_db::GraphSqliteRepository;
+use trustkit_db::{GraphSqliteRepository, SqliteWalRepositoryAdapter};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct JsonContextTaskNote {
+    pub note_id: u64,
+    pub task_id: String,
+    pub kind: String,
+    pub message: String,
+    pub created_at: String,
+}
+
+impl From<&TaskExecutionNote> for JsonContextTaskNote {
+    fn from(note: &TaskExecutionNote) -> Self {
+        Self {
+            note_id: note.note_id,
+            task_id: note.task_id.clone(),
+            kind: note.kind.as_str().to_string(),
+            message: note.message.clone(),
+            created_at: note.created_at.clone(),
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 pub struct JsonContextSliceResponse {
@@ -22,6 +46,44 @@ pub struct JsonContextSliceResponse {
     pub preserved_symbols: Vec<String>,
     pub total_lines: usize,
     pub sliced_content: String,
+    #[serde(default)]
+    pub active_task_notes: Vec<JsonContextTaskNote>,
+}
+
+fn load_active_task_notes() -> Vec<TaskExecutionNote> {
+    let db_path = Path::new(".trustkit").join("state.db");
+    if !db_path.exists() {
+        return Vec::new();
+    }
+    let Ok(repo) = SqliteWalRepositoryAdapter::open(&db_path) else {
+        return Vec::new();
+    };
+    let Ok(ActiveCycleLookup::Found(cycle)) = repo.find_active_cycle() else {
+        return Vec::new();
+    };
+    repo.list_task_notes(&cycle.cycle_id, None, false, DEFAULT_STATUS_NOTES_LIMIT)
+        .unwrap_or_default()
+}
+
+fn append_notes_to_ascii(content: &str, notes: &[TaskExecutionNote]) -> String {
+    if notes.is_empty() {
+        return content.to_string();
+    }
+    let mut out = content.to_string();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str("--- ACTIVE TASK NOTES ---\n");
+    for note in notes {
+        out.push_str(&format!(
+            "#{} [{}][{}] {}\n",
+            note.note_id,
+            note.task_id,
+            note.kind.label(),
+            note.message
+        ));
+    }
+    out
 }
 
 pub fn execute(args: &ContextSliceArgs, json_mode: bool) -> Result<DomainOutcome, DomainViolation> {
@@ -69,6 +131,7 @@ pub fn execute(args: &ContextSliceArgs, json_mode: bool) -> Result<DomainOutcome
             GraphTraversalOutcome::EmptyGraphSlice => (String::new(), targets.clone(), 0),
         };
 
+        let active_notes = load_active_task_notes();
         if json_mode {
             let resp = JsonContextSliceResponse {
                 status: "CONTEXT_SLICED".to_string(),
@@ -76,12 +139,13 @@ pub fn execute(args: &ContextSliceArgs, json_mode: bool) -> Result<DomainOutcome
                 preserved_symbols: Vec::new(),
                 total_lines,
                 sliced_content,
+                active_task_notes: active_notes.iter().map(JsonContextTaskNote::from).collect(),
             };
             if let Ok(json_str) = serde_json::to_string_pretty(&resp) {
                 println!("{json_str}");
             }
         } else {
-            println!("{sliced_content}");
+            println!("{}", append_notes_to_ascii(&sliced_content, &active_notes));
         }
         return Ok(DomainOutcome::Success);
     }
@@ -95,6 +159,7 @@ pub fn execute(args: &ContextSliceArgs, json_mode: bool) -> Result<DomainOutcome
 
     let outcome = slice_ast_context::execute(request, &slicer)?;
 
+    let active_notes = load_active_task_notes();
     if json_mode {
         let response = JsonContextSliceResponse {
             status: "CONTEXT_SLICED".to_string(),
@@ -102,12 +167,16 @@ pub fn execute(args: &ContextSliceArgs, json_mode: bool) -> Result<DomainOutcome
             preserved_symbols: outcome.preserved_symbols,
             total_lines: outcome.total_lines,
             sliced_content: outcome.sliced_content,
+            active_task_notes: active_notes.iter().map(JsonContextTaskNote::from).collect(),
         };
         if let Ok(json_str) = serde_json::to_string_pretty(&response) {
             println!("{json_str}");
         }
     } else {
-        println!("{}", outcome.sliced_content);
+        println!(
+            "{}",
+            append_notes_to_ascii(&outcome.sliced_content, &active_notes)
+        );
     }
 
     Ok(DomainOutcome::Success)

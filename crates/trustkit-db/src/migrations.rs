@@ -183,7 +183,21 @@ pub fn initialize_database(conn: &Connection) -> Result<(), DomainViolation> {
          );
 
          CREATE INDEX IF NOT EXISTS idx_features_milestone ON milestone_features(milestone_id);
-         CREATE INDEX IF NOT EXISTS idx_features_status ON milestone_features(status);"
+         CREATE INDEX IF NOT EXISTS idx_features_status ON milestone_features(status);
+
+         CREATE TABLE IF NOT EXISTS task_execution_notes (
+             note_id             INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+             cycle_id            TEXT NOT NULL,
+             task_id             TEXT NOT NULL,
+             note_kind           TEXT NOT NULL CHECK (note_kind IN ('error', 'attempt', 'decision')),
+             message             TEXT NOT NULL,
+             is_archived         INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+             created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+             FOREIGN KEY (cycle_id, task_id) REFERENCES atomic_tasks(cycle_id, task_id) ON DELETE CASCADE
+         );
+
+         CREATE INDEX IF NOT EXISTS idx_task_notes_lookup
+             ON task_execution_notes(cycle_id, task_id, is_archived, note_id DESC);"
     ).map_err(|e| DomainViolation::InfrastructureBoundaryFault {
         subsystem: "sqlite_migrations".into(),
         details: format!("Failed initializing database schema: {e}"),

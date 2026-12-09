@@ -204,6 +204,10 @@ trustkit task test <TASK_ID> --phase green [--json]
 # Auditoria deterministica anti-slop, deduplicacao AST e profundidade de modulo (Gate 4 Refactor)
 trustkit task simplify <TASK_ID> [--path <PATH>] [--json]
 
+# Diario tatico efemero por tarefa no state.db (registra e lista error, attempt, decision)
+trustkit task note --task <TASK_ID> --kind <error|attempt|decision> "<MENSAGEM>" [--json]
+trustkit task notes [--task <TASK_ID>] [--limit 20] [--all] [--json]
+
 # Executa revisão semântica multi-ângulo na fase REFACTOR (com suporte a júri multi-modelo)
 trustkit task review <TASK_ID> [--effort medium] [--reviewer-agents gemini,codex] [--json]
 
@@ -346,9 +350,13 @@ O motor de grafo extrai e mantem a topologia completa de dependencias de codigo 
 
 ## 7. Context Slicing e Fast Hooks
 
-### Context Slicing Guiado por Grafo e AST
-Permite fatiar cirurgicamente trechos relevantes de codigo para nutrir prompts agênticos sem estourar janelas de contexto:
+### Context Slicing Guiado por Grafo, AST e Reinjecao Enxuta de Sessao
+Permite reinjetar instantaneamente o estado vivo da sessao (< 250 tokens em ASCII ou JSON deterministico sem `null`) apos compactacao ou `/clear`, alem de fatiar trechos relevantes de codigo para prompts agênticos:
 ```bash
+# Reinjecao enxuta de contexto da sessao (ciclo ativo, gate, tarefa atual, notas e NEXT STEP)
+trustkit context [--notes-limit 3] [--json]
+trustkit status --compact [--json]
+
 # Fatiamento classico por arquivo com orcamento de linhas/tokens
 trustkit context slice --file crates/trustkit-core/src/lib.rs --budget 500 [--json]
 
@@ -356,9 +364,19 @@ trustkit context slice --file crates/trustkit-core/src/lib.rs --budget 500 [--js
 trustkit context slice --file crates/trustkit-core/src/entities.rs --hops 2 --strategy bfs --budget 600 [--json]
 ```
 
-### Pre-Tool e Post-Tool Fast Hooks (< 3ms)
-Interceptam ferramentas de agentes em tempo real para impedir acoes destrutivas antes da execucao:
+### Ciclo de Sessao, Pre-Tool e Post-Tool Fast Hooks
+Hooks deterministicos previnem *context rot* entre turnos e interceptam acoes destrutivas antes da execucao:
 ```bash
+# Reinjeta resumo compacto do ciclo ativo e NEXT STEP no SessionStart
+trustkit hook session-start [--notes-limit 3] [--json]
+
+# Reinjeta foco operacional enxuto e erros recentes no UserPromptSubmit
+trustkit hook prompt-submit [--notes-limit 3] [--json]
+
+# Verifica tarefas in_progress ou pendencias abertas antes do Stop
+trustkit hook stop [--stop-hook-active] [--json]
+
+# Intercepta comandos shell no PreToolUse (< 3ms)
 trustkit hook pre-tool --command "<COMANDO>" [--json]
 ```
 Bloqueia automaticamente:
@@ -426,6 +444,7 @@ Detected Environments: Antigravity, Claude Code, Codex
    - Subagentes dedicados em `.claude/agents/` (`gauntlet-critic.md`, `spec-reviewer.md`).
 
 3. Hooks & Guardrails (14/14 pts):
+   - Session Lifecycle Hooks (`SessionStart`, `UserPromptSubmit`, `Stop`): Recuperacao de contexto, reinjecao de foco por turno e bloqueio deterministico de `in_progress` no encerramento via `skills/trustkit-sdd/scripts/trustkit-session-start.sh`, `trustkit-prompt-submit.sh` e `trustkit-stop.sh`.
    - Gate Hook (`PreToolUse`): Interceptação de comandos perigosos via `skills/trustkit-sdd/scripts/trustkit-pre-tool.sh` integrado a `trustkit hook pre-tool` (< 3ms).
    - Feedback Hook (`PostToolUse`): Validação automática de integridade e formatação via `skills/trustkit-sdd/scripts/trustkit-post-tool.sh`.
    - Configuração formal padronizada em `.claude/settings.json`.

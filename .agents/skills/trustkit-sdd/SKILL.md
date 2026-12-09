@@ -200,6 +200,25 @@ trustkit update --json
 tk update --force --json
 ```
 
+### Hooks Deterministicos de Sessao e Turno (`tk hook`)
+Para evitar *context rot* apos `/clear` ou compactacao e impedir encerramento prematuro com tarefas `in_progress`:
+```bash
+# Reinjeta resumo compacto do ciclo ativo e NEXT STEP no SessionStart
+trustkit hook session-start [--notes-limit 3] [--json]
+
+# Reinjeta foco operacional enxuto (ciclo, gate, tarefa e erros recentes) no UserPromptSubmit
+trustkit hook prompt-submit [--notes-limit 3] [--json]
+
+# Verifica tarefas in_progress ou pendencias antes de encerrar o turno (Stop)
+trustkit hook stop [--stop-hook-active] [--json]
+
+# Intercepta comandos shell destrutivos no PreToolUse (< 3ms)
+trustkit hook pre-tool --command "<COMANDO>" [--json]
+```
+Integracao multi-ambiente:
+- **Claude Code**: configurado em `.claude/settings.json` apontando para os scripts em `skills/trustkit-sdd/scripts/` (`trustkit-session-start.sh`, `trustkit-prompt-submit.sh`, `trustkit-pre-tool.sh`, `trustkit-post-tool.sh`, `trustkit-stop.sh`).
+- **Codex / Cursor / Antigravity**: invoque os mesmos subcomandos `tk hook session-start --json`, `tk hook prompt-submit --json` e `tk hook stop --json` (ou seus wrappers em `skills/trustkit-sdd/scripts/`) nos hooks nativos ou wrappers de sessao do cliente; em repositorios sem `.trustkit/state.db` ou ciclo ativo, todos retornam permissao sem ruido.
+
 ## Codigos de Saida Semanticos (POSIX Exit Codes)
 
 | Codigo | Categoria | Descricao |

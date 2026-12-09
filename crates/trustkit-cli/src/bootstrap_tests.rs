@@ -1,7 +1,8 @@
 use super::*;
 use crate::cli_contract::{
-    DoctorArgs, DoneArgs, InitArgs, MergeArgs, PrArgs, PreToolArgs, SpecInitArgs, SpecLockArgs,
-    StatusArgs, TaskArgs, TaskSubcommand, TaskTestArgs, TddPhaseArg, WavePlanArgs, WaveRunArgs,
+    DoctorArgs, DoneArgs, InitArgs, MergeArgs, PrArgs, PreToolArgs, SessionHookArgs, SpecInitArgs,
+    SpecLockArgs, StatusArgs, StopHookArgs, TaskArgs, TaskSubcommand, TaskTestArgs, TddPhaseArg,
+    WavePlanArgs, WaveRunArgs,
 };
 use tempfile::tempdir;
 use trustkit_core::ports::CycleEvidenceRepositoryPort;
@@ -40,7 +41,10 @@ fn test_sync_bootstrap_spec_lock() {
 fn test_sync_bootstrap_status() {
     let cli = Cli {
         json: false,
-        command: Command::Status(StatusArgs { json: false }),
+        command: Command::Status(StatusArgs {
+            compact: false,
+            json: false,
+        }),
     };
     let res = FastSyncBootstrap::dispatch(&cli);
     assert!(res.is_ok());
@@ -194,6 +198,39 @@ fn test_dispatch_cli_fast_sync_path_without_tokio_runtime() {
 
     let res = dispatch_cli(&cli);
     assert!(res.is_ok(), "hook pre-tool must dispatch successfully");
+
+    let ss_cli = Cli {
+        json: true,
+        command: Command::Hook(HookArgs {
+            action: HookSubcommand::SessionStart(SessionHookArgs {
+                notes_limit: 3,
+                json: true,
+            }),
+        }),
+    };
+    assert!(dispatch_cli(&ss_cli).is_ok());
+
+    let ps_cli = Cli {
+        json: true,
+        command: Command::Hook(HookArgs {
+            action: HookSubcommand::PromptSubmit(SessionHookArgs {
+                notes_limit: 3,
+                json: true,
+            }),
+        }),
+    };
+    assert!(dispatch_cli(&ps_cli).is_ok());
+
+    let stop_cli = Cli {
+        json: true,
+        command: Command::Hook(HookArgs {
+            action: HookSubcommand::Stop(StopHookArgs {
+                stop_hook_active: false,
+                json: true,
+            }),
+        }),
+    };
+    assert!(dispatch_cli(&stop_cli).is_ok());
 
     // After execution on FastSyncBootstrap, tokio runtime must still NOT exist on this thread
     assert!(

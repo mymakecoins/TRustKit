@@ -51,6 +51,7 @@ pub fn execute(
 
     task.advance_committed(&req.commit_sha)?;
     repo.update_task_tdd_phase(&req.cycle_id, &req.task_id, &task.tdd_lifecycle_state)?;
+    let _ = repo.archive_task_notes(&req.cycle_id, Some(&req.task_id))?;
 
     Ok(CompleteTaskOutcome {
         cycle_id: req.cycle_id,

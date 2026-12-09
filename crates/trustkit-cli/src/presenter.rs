@@ -6,7 +6,9 @@
 use crate::next_step_presenter::{JsonNextStep, NextStepPresenter};
 use serde::Serialize;
 use std::path::Path;
-use trustkit_core::entities::{AtomicTask, CycleStatus, MethodologyProfile, NextStepResolver};
+use trustkit_core::entities::{
+    AtomicTask, CycleStatus, MethodologyProfile, NextStepResolver, TaskExecutionNote,
+};
 use trustkit_core::special_cases::{
     ActiveCycleLookup, BoardSyncOutcome, IssueLinkage, SpecLockState,
 };
@@ -50,6 +52,15 @@ pub enum JsonIssueLinkage {
     },
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct JsonStatusTaskNote {
+    pub note_id: u64,
+    pub task_id: String,
+    pub kind: String,
+    pub message: String,
+    pub created_at: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct JsonStatusResponse {
     pub verdict: String,
@@ -70,6 +81,8 @@ pub enum JsonCycleState {
         spec_lock_state: JsonSpecLockState,
         work_branch: String,
         pre_existing_dirty_files: Vec<String>,
+        #[serde(default)]
+        active_task_notes: Vec<JsonStatusTaskNote>,
     },
     #[serde(rename = "NO_ACTIVE_CYCLE")]
     NoActiveCycle { remediation: String },
@@ -242,6 +255,15 @@ impl Presenter {
         tasks: &[AtomicTask],
         json_mode: bool,
     ) -> String {
+        Self::render_status_with_tasks_and_notes(lookup, tasks, &[], json_mode)
+    }
+
+    pub fn render_status_with_tasks_and_notes(
+        lookup: &ActiveCycleLookup,
+        tasks: &[AtomicTask],
+        notes: &[TaskExecutionNote],
+        json_mode: bool,
+    ) -> String {
         let steps = match lookup {
             ActiveCycleLookup::Found(cycle) => {
                 let has_spec = Self::has_populated_file(&cycle.spec_file_path);
@@ -272,6 +294,16 @@ impl Presenter {
                         CycleStatus::Certified => "CERTIFIED",
                         CycleStatus::Merged => "MERGED",
                     };
+                    let note_items: Vec<JsonStatusTaskNote> = notes
+                        .iter()
+                        .map(|n| JsonStatusTaskNote {
+                            note_id: n.note_id,
+                            task_id: n.task_id.clone(),
+                            kind: n.kind.as_str().to_string(),
+                            message: n.message.clone(),
+                            created_at: n.created_at.clone(),
+                        })
+                        .collect();
                     JsonCycleState::ActiveCycle {
                         cycle_id: cycle.cycle_id.clone(),
                         current_gate: cycle.current_gate.as_u8(),
@@ -281,6 +313,7 @@ impl Presenter {
                         spec_lock_state,
                         work_branch: cycle.work_branch.clone(),
                         pre_existing_dirty_files: cycle.pre_existing_dirty_files.clone(),
+                        active_task_notes: note_items,
                     }
                 }
                 ActiveCycleLookup::NoActiveCycle => JsonCycleState::NoActiveCycle {
@@ -331,6 +364,18 @@ impl Presenter {
                         "Dirty Baseline    : {} files",
                         cycle.pre_existing_dirty_files.len()
                     ));
+                    if !notes.is_empty() {
+                        out.push_str("\nActive Task Notes :");
+                        for note in notes {
+                            out.push_str(&format!(
+                                "\n  - #{} [{}][{}] {}",
+                                note.note_id,
+                                note.task_id,
+                                note.kind.label(),
+                                note.message
+                            ));
+                        }
+                    }
                     out.push_str(&NextStepPresenter::render_ascii_block(&steps));
                     out
                 }

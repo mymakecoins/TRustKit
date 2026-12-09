@@ -146,7 +146,9 @@ Permite verificar a qualquer instante o gate ativo, branch de trabalho, integrid
 
 ```bash
 trustkit status
+trustkit status --compact [--json]
 trustkit status --json
+trustkit context [--notes-limit 3] [--json]
 ```
 
 ---
@@ -239,6 +241,10 @@ trustkit task test TASK-001 --phase green
 
 # Auditoria deterministica anti-slop, deduplicacao AST e profundidade de modulo
 trustkit task simplify TASK-001 [--path <CAMINHO>]
+
+# Diario tatico efemero por tarefa no state.db (arquivado ao concluir tarefa/ciclo)
+trustkit task note --task TASK-001 --kind <error|attempt|decision> "<MENSAGEM>"
+trustkit task notes [--task TASK-001] [--limit 20] [--all] [--json]
 
 # Revisao semantica multi-angulo de codigo (com suporte a juri multi-modelo)
 trustkit task review TASK-001 --effort medium [--reviewer-agents gemini,codex]
@@ -354,7 +360,7 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit milestones list` | Lista todos os marcos planejados e persistidos no banco WAL. |
 | `trustkit milestones inspect` | Inspeciona capacidades, restricoes e citacoes de um marco. |
 | `trustkit init` | Inicializa sessao de ciclo SDD (suporta `--issue` e `--milestone`). |
-| `trustkit status` | Consulta o gate ativo e a saude do ciclo corrente. |
+| `trustkit status` | Consulta o gate ativo e a saude do ciclo corrente (suporta `--compact`). |
 | `trustkit spec prompt` | Gera prompt contextualizado para formulacao de especificacoes. |
 | `trustkit spec lint` | Executa linter estatico na especificacao (`spec.md`). |
 | `trustkit spec lock` | Congela a especificacao com selo criptografico BLAKE3. |
@@ -362,6 +368,8 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit wave run` | Despacha onda de tarefas em Git Worktrees isoladas (`StatefulWorktreeSandbox`). |
 | `trustkit board` | Gerencia o daemon de kanban board das ondas em tempo real (`up`, `down`, `status`). |
 | `trustkit task test` | Executa e fiscaliza fases do ciclo TDD (`--phase red` ou `green`). |
+| `trustkit task note` | Registra nota tatica efemera (`error`, `attempt`, `decision`) no `state.db`. |
+| `trustkit task notes` | Lista notas taticas da tarefa ou ciclo (exibidas tambem em `status` e `context`). |
 | `trustkit task simplify` | Audita anti-slop, deduplicacao AST e profundidade de modulos no Gate 4. |
 | `trustkit task review` | Realiza revisao semantica multi-angulo e juri multi-modelo (`--reviewer-agents`). |
 | `trustkit task complete` | Conclui formalmente a tarefa apos comprovacao de testes. |
@@ -373,9 +381,10 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit merge` | Executa merge deterministico na branch de destino (`DEPRECATED`: use `close`). |
 | `trustkit pr` | Abre Pull Request sob demanda explicita do desenvolvedor humano. |
 | `trustkit mcp serve` | Inicia o servidor Model Context Protocol (MCP) nativo via stdio. |
+| `trustkit context` | Emite snapshot enxuto da sessao (< 250 tokens) para reinjecao pos-compactacao. |
 | `trustkit context slice` | Fatia contexto estrutural AST dentro do orcamento para agentes construtores. |
 | `trustkit audit security` | Executa auditoria de seguranca pre-release em 6 fases. |
 | `trustkit memory` | Gerencia notas, links e busca semantica FTS5 na memoria perene. |
 | `trustkit graph` | Analisa grafo de dependencias AST, acoplamento e saude arquitetural. |
-| `trustkit hook` | Rota ultrarrapida (< 3ms) para interceptacao sincrona de comandos de terminal. |
+| `trustkit hook` | Hooks deterministicos de ciclo de sessao (`session-start`, `prompt-submit`, `stop`) e interceptacao `pre-tool` (< 3ms). |
 | `trustkit update` | Auto-atualizacao nativa com disjuntor semantico AST (`tk update [--check|--force]`). |

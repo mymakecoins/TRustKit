@@ -235,7 +235,39 @@ fn test_parse_init_with_issue() {
 fn test_parse_status() {
     let cli = Cli::try_parse_from(["trustkit", "status"]).expect("parse status");
     assert!(!cli.is_json_mode());
-    assert_eq!(cli.command, Command::Status(StatusArgs { json: false }));
+    assert_eq!(
+        cli.command,
+        Command::Status(StatusArgs {
+            compact: false,
+            json: false,
+        })
+    );
+
+    let compact_cli = Cli::try_parse_from(["trustkit", "status", "--compact", "--json"])
+        .expect("parse status compact");
+    assert!(compact_cli.is_json_mode());
+    assert_eq!(
+        compact_cli.command,
+        Command::Status(StatusArgs {
+            compact: true,
+            json: true,
+        })
+    );
+}
+
+#[test]
+fn test_parse_context_compact_and_slice() {
+    let ctx_cli = Cli::try_parse_from(["trustkit", "context", "--notes-limit", "5", "--json"])
+        .expect("parse context compact");
+    assert!(ctx_cli.is_json_mode());
+    assert_eq!(
+        ctx_cli.command,
+        Command::Context(ContextArgs {
+            action: None,
+            notes_limit: 5,
+            json: true,
+        })
+    );
 }
 
 #[test]
@@ -259,6 +291,55 @@ fn test_parse_hook_pre_tool() {
         }
         _ => panic!("Expected hook pre-tool command"),
     }
+}
+
+#[test]
+fn test_parse_hook_session_lifecycle_subcommands() {
+    let ss = Cli::try_parse_from([
+        "trustkit",
+        "hook",
+        "session-start",
+        "--notes-limit",
+        "5",
+        "--json",
+    ])
+    .expect("parse hook session-start");
+    assert!(ss.is_json_mode());
+    assert_eq!(
+        ss.command,
+        Command::Hook(HookArgs {
+            action: HookSubcommand::SessionStart(SessionHookArgs {
+                notes_limit: 5,
+                json: true,
+            })
+        })
+    );
+
+    let ps = Cli::try_parse_from(["trustkit", "hook", "prompt-submit", "--json"])
+        .expect("parse hook prompt-submit");
+    assert!(ps.is_json_mode());
+    assert_eq!(
+        ps.command,
+        Command::Hook(HookArgs {
+            action: HookSubcommand::PromptSubmit(SessionHookArgs {
+                notes_limit: 3,
+                json: true,
+            })
+        })
+    );
+
+    let stop = Cli::try_parse_from(["trustkit", "hook", "stop", "--stop-hook-active", "--json"])
+        .expect("parse hook stop");
+    assert!(stop.is_json_mode());
+    assert_eq!(
+        stop.command,
+        Command::Hook(HookArgs {
+            action: HookSubcommand::Stop(StopHookArgs {
+                stop_hook_active: true,
+                json: true,
+            })
+        })
+    );
 }
 
 #[test]
@@ -547,4 +628,49 @@ fn helper_three(v: i32) -> i32 {
     assert_eq!(pass_report.verdict, "PASS");
     assert_eq!(pass_report.smells_count, 0);
     assert_eq!(pass_report.shallow_modules_count, 0);
+}
+
+#[test]
+fn test_parse_task_note_and_notes_subcommands() {
+    let note_cli = Cli::try_parse_from([
+        "tk",
+        "task",
+        "note",
+        "--task",
+        "TASK-001",
+        "--kind",
+        "attempt",
+        "tried re-exporting from entities",
+        "--json",
+    ])
+    .expect("parse task note");
+    assert!(note_cli.is_json_mode());
+    match note_cli.command {
+        Command::Task(TaskArgs {
+            action: TaskSubcommand::Note(args),
+        }) => {
+            assert_eq!(args.task, "TASK-001");
+            assert_eq!(args.kind, TaskNoteKindArg::Attempt);
+            assert_eq!(args.message, "tried re-exporting from entities");
+            assert!(args.json);
+        }
+        _ => panic!("Expected task note command"),
+    }
+
+    let notes_cli = Cli::try_parse_from([
+        "tk", "task", "notes", "--task", "TASK-001", "--limit", "5", "--all",
+    ])
+    .expect("parse task notes");
+    assert!(!notes_cli.is_json_mode());
+    match notes_cli.command {
+        Command::Task(TaskArgs {
+            action: TaskSubcommand::Notes(args),
+        }) => {
+            assert_eq!(args.task.as_deref(), Some("TASK-001"));
+            assert_eq!(args.limit, 5);
+            assert!(args.all);
+            assert!(!args.json);
+        }
+        _ => panic!("Expected task notes command"),
+    }
 }

@@ -12,6 +12,7 @@ pub mod milestone_ops;
 pub mod row_mappers;
 pub mod sqlite_adapter;
 pub mod sqlite_tdd_and_cert;
+pub mod task_note_ops;
 pub mod task_ops;
 
 pub use blake3_adapter::Blake3ParallelSealerAdapter;

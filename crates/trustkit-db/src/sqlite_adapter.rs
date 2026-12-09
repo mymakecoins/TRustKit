@@ -9,6 +9,7 @@ use crate::feature_ops;
 use crate::knowledge_ops;
 use crate::migrations::initialize_database;
 use crate::milestone_ops;
+use crate::task_note_ops;
 use crate::task_ops;
 use rusqlite::Connection;
 use std::path::Path;
@@ -16,7 +17,7 @@ use std::sync::Mutex;
 use trustkit_core::entities::{
     ArtifactSeal, AtomicTask, CycleStatus, ExecutionEvidence, FeatureStatus, GateStage,
     KnowledgeDocument, KnowledgeSearchOutcome, KnowledgeSearchQuery, Milestone, MilestoneStatus,
-    PlannedFeature, SddCycle, TaskNode, WaveSchedule, WikiLink,
+    PlannedFeature, SddCycle, TaskExecutionNote, TaskNode, WaveSchedule, WikiLink,
 };
 use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::{
@@ -110,6 +111,31 @@ impl SqliteWalRepositoryAdapter {
     ) -> Result<KnowledgeSearchOutcome, DomainViolation> {
         let conn = self.lock_conn()?;
         knowledge_ops::search_knowledge_fts5(&conn, query)
+    }
+
+    pub fn append_task_note(&self, note: &TaskExecutionNote) -> Result<u64, DomainViolation> {
+        let conn = self.lock_conn()?;
+        task_note_ops::append_task_note(&conn, note)
+    }
+
+    pub fn list_task_notes(
+        &self,
+        cycle_id: &str,
+        task_id: Option<&str>,
+        include_archived: bool,
+        limit: usize,
+    ) -> Result<Vec<TaskExecutionNote>, DomainViolation> {
+        let conn = self.lock_conn()?;
+        task_note_ops::list_task_notes(&conn, cycle_id, task_id, include_archived, limit)
+    }
+
+    pub fn archive_task_notes(
+        &self,
+        cycle_id: &str,
+        task_id: Option<&str>,
+    ) -> Result<usize, DomainViolation> {
+        let conn = self.lock_conn()?;
+        task_note_ops::archive_task_notes(&conn, cycle_id, task_id)
     }
 }
 
@@ -231,6 +257,31 @@ impl CycleEvidenceRepositoryPort for SqliteWalRepositoryAdapter {
     ) -> Result<Vec<ExecutionEvidence>, DomainViolation> {
         let conn = self.lock_conn()?;
         evidence_ops::list_certification_evidences(&conn, cycle_id)
+    }
+
+    fn append_task_note(&self, note: &TaskExecutionNote) -> Result<u64, DomainViolation> {
+        let conn = self.lock_conn()?;
+        task_note_ops::append_task_note(&conn, note)
+    }
+
+    fn list_task_notes(
+        &self,
+        cycle_id: &str,
+        task_id: Option<&str>,
+        include_archived: bool,
+        limit: usize,
+    ) -> Result<Vec<TaskExecutionNote>, DomainViolation> {
+        let conn = self.lock_conn()?;
+        task_note_ops::list_task_notes(&conn, cycle_id, task_id, include_archived, limit)
+    }
+
+    fn archive_task_notes(
+        &self,
+        cycle_id: &str,
+        task_id: Option<&str>,
+    ) -> Result<usize, DomainViolation> {
+        let conn = self.lock_conn()?;
+        task_note_ops::archive_task_notes(&conn, cycle_id, task_id)
     }
 }
 

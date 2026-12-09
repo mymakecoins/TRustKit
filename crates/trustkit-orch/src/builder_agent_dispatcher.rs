@@ -7,8 +7,9 @@
 
 use crate::async_supervisor::AsyncExecutionSupervisor;
 use crate::builder_agent_dispatch::{EphemeralTaskBriefGuard, compile_worktree_task_brief};
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use trustkit_core::entities::{
     BatchExecutionConfig, DEFAULT_TASK_BRIEF_TOKEN_BUDGET, ToolCachingPolicy,
 };
@@ -243,6 +244,8 @@ impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
             }
         }
 
+        let pre_agent_snapshot = snapshot_worktree_files(wt);
+
         let resolved_cmd_raw = if raw_cmd.eq_ignore_ascii_case("auto") {
             Self::resolve_auto_agent_command()?
         } else {
@@ -342,7 +345,53 @@ impl BuilderAgentDispatcherPort for BuilderAgentDispatcher {
                 ),
             });
         }
+        let post_agent_snapshot = snapshot_worktree_files(wt);
+        if pre_agent_snapshot == post_agent_snapshot {
+            return Err(DomainViolation::InfrastructureBoundaryFault {
+                subsystem: "builder_agent_dispatcher".to_string(),
+                details: format!(
+                    "Builder agent '{}' exited with code 0 for {} without modifying or creating any real file beyond initial placeholders (silent no-op)",
+                    command, task_id
+                ),
+            });
+        }
         Ok(outcome)
+    }
+}
+
+/// Captures a deterministic content hash snapshot of worktree files, excluding ephemeral and VCS/build dirs.
+fn snapshot_worktree_files(root: &Path) -> BTreeMap<PathBuf, [u8; 32]> {
+    let mut snapshot = BTreeMap::new();
+    collect_worktree_hashes(root, root, &mut snapshot);
+    snapshot
+}
+
+fn collect_worktree_hashes(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, [u8; 32]>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if matches!(
+            name_str.as_ref(),
+            ".git" | "target" | "node_modules" | ".trustkit"
+        ) || (dir == root && name_str == "TASK_BRIEF.md")
+        {
+            continue;
+        }
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if ft.is_dir() {
+            collect_worktree_hashes(root, &path, out);
+        } else if ft.is_file()
+            && let Ok(bytes) = fs::read(&path)
+        {
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+            out.insert(rel, *blake3::hash(&bytes).as_bytes());
+        }
     }
 }
 

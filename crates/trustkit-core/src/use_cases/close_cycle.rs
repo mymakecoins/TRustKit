@@ -48,6 +48,7 @@ pub fn execute(
     }
 
     repo.update_cycle_status(&cycle.cycle_id, CycleStatus::Merged, cycle.gauntlet_attempt)?;
+    let _ = repo.archive_task_notes(&cycle.cycle_id, None)?;
 
     let board_sync_outcome = match cycle.issue_linkage {
         IssueLinkage::LinkedIssue { issue_number, .. } => {

@@ -202,6 +202,7 @@ O TRustKit suporta nativamente dois formatos de saida ergonomicos:
 
 ```bash
 tk status
+tk status --compact [--json]
 ```
 
 **Saida Esperada (Modo Humano):**
@@ -348,6 +349,14 @@ tk task test TASK-001 --phase red
 #### Passo 3: Implementar a solucao e registrar a Fase GREEN
 ```bash
 tk task test TASK-001 --phase green
+```
+
+#### Passo 3.1: Diario Tatico Efemero de Execucao (`task note` / `task notes`)
+Durante a implementacao, erros transitorios, tentativas descartadas e decisoes locais podem ser registrados no `.trustkit/state.db` vinculados a tarefa ativa (e exibidos em `tk status` e `tk context slice`), sendo arquivados automaticamente ao concluir a tarefa ou fechar o ciclo:
+```bash
+tk task note --task TASK-001 --kind error "falha de borrow checker na interface"
+tk task note --task TASK-001 --kind attempt "tentativa com Rc falhou em Send+Sync"
+tk task notes --task TASK-001 [--limit 20] [--all] [--json]
 ```
 
 #### Passo 4: Desinchamento (`simplify`) e Revisao de Codigo em Dois Eixos (Fase REFACTOR)
@@ -595,9 +604,15 @@ tk graph path --source "crates/trustkit-core::SddCycle" --target "crates/trustki
 tk graph explain --node "crates/trustkit-core/src/entities.rs::SddCycle"
 ```
 
-### 4.3 Fatiamento Cirurgico de Contexto (`tk context`)
+### 4.3 Contexto Enxuto de Sessao e Fatiamento Cirurgico (`tk context`)
+
+Para reinjecao automatica de sessao apos `/clear` ou compactacao (< 250 tokens em ASCII, com `NEXT STEP:` e `--json` livre de `null`):
 
 ```bash
+# Snapshot enxuto do estado vivo da sessao (ciclo, gate, tarefa em andamento/pendente e ultimas notas):
+tk context [--notes-limit 3] [--json]
+tk status --compact [--json]
+
 # Fatiamento classico de arquivo respeitando limite de tokens:
 tk context slice --file crates/trustkit-core/src/lib.rs --budget 500
 
@@ -605,15 +620,18 @@ tk context slice --file crates/trustkit-core/src/lib.rs --budget 500
 tk context slice --file crates/trustkit-core/src/entities.rs --hops 2 --strategy bfs --budget 800
 ```
 
-### 4.4 Protecao Proativa com Fast Hooks (`tk hook`)
+### 4.4 Protecao Proativa e Hooks de Ciclo de Sessao (`tk hook`)
 
-Interceptador de chamadas de ferramentas agênticas que roda em microssegundos:
+Interceptador sincrono e hooks de ciclo de sessao (`SessionStart`, `UserPromptSubmit`, `PreToolUse` e `Stop`) para prevencao de *context rot* e protecao contra acoes proibidas:
 
 ```bash
+tk hook session-start [--notes-limit 3] [--json]
+tk hook prompt-submit [--notes-limit 3] [--json]
+tk hook stop [--stop-hook-active] [--json]
 tk hook pre-tool --command "git add ."
 ```
 
-Bloqueia comandos perigosos (`git stash`, `git reset --hard`) e commits com emojis ou trailers de IA antes da execucao.
+Bloqueia comandos perigosos (`git stash`, `git reset --hard`) e commits com emojis ou trailers de IA antes da execucao, reinjeta o foco do ciclo ativo a cada turno e sinaliza tarefas `in_progress` antes de encerrar a sessao (permitindo saida limpa sem ruido quando nao houver ciclo ativo).
 
 ### 4.5 Servidor Nativo MCP — 23 Ferramentas Expostas (`tk mcp`)
 

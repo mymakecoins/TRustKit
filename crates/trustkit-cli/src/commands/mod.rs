@@ -3,6 +3,7 @@
 pub mod audit_security_cmd;
 pub mod auto_cmd;
 pub mod close_cmd;
+pub mod context_cmd;
 pub mod context_slice_cmd;
 pub mod doctor_cmd;
 pub mod done_cmd;
@@ -23,6 +24,7 @@ pub mod spec_lock_cmd;
 pub mod spec_prompt_cmd;
 pub mod status_cmd;
 pub mod task_cmd;
+pub mod task_note_cmd;
 pub mod task_simplify_cmd;
 pub mod update_cmd;
 pub mod wave_board_cmd;

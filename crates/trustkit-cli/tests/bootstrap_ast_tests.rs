@@ -20,7 +20,7 @@ fn test_bootstrap_dispatch_context_slice() {
     let cli = Cli {
         json: true,
         command: Command::Context(ContextArgs {
-            action: ContextSubcommand::Slice(ContextSliceArgs {
+            action: Some(ContextSubcommand::Slice(ContextSliceArgs {
                 file: Some(file_path.to_str().unwrap().to_string()),
                 files: Vec::new(),
                 budget: Some(10),
@@ -28,7 +28,9 @@ fn test_bootstrap_dispatch_context_slice() {
                 mode: None,
                 hops: None,
                 json: true,
-            }),
+            })),
+            notes_limit: 3,
+            json: false,
         }),
     };
 
