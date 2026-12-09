@@ -83,3 +83,37 @@ fn test_worktree_fingerprint_detects_noop_vs_modified_worktree() {
         .expect("must capture updated fingerprint");
     assert_ne!(fp_before, fp_after);
 }
+
+#[test]
+fn test_resolve_test_invocation_detects_non_crates_workspace_member_package() {
+    let dir = tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[workspace]\nmembers = [\"packages/orch-mod\"]\n",
+    )
+    .expect("write workspace Cargo.toml");
+    std::fs::create_dir_all(dir.path().join("packages/orch-mod/tests"))
+        .expect("mkdir packages/orch-mod/tests");
+    std::fs::write(
+        dir.path().join("packages/orch-mod/Cargo.toml"),
+        "[package]\nname = \"orch-mod-pkg\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("write member Cargo.toml");
+
+    let (cmd, args) = AutonomousWaveOrchestrator::resolve_test_invocation(
+        dir.path(),
+        "packages/orch-mod/tests/issue_80_tests.rs",
+        "TASK-001",
+    );
+    assert_eq!(cmd, "cargo");
+    assert_eq!(
+        args,
+        vec![
+            "test".to_string(),
+            "-p".to_string(),
+            "orch-mod-pkg".to_string(),
+            "--test".to_string(),
+            "issue_80_tests".to_string(),
+        ]
+    );
+}

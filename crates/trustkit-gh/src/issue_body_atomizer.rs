@@ -100,9 +100,11 @@ impl IssueBodyAtomizer {
                 let rn = format!("RN-{issue_number}-{task_num:02}");
                 let rf = format!("RF-{issue_number}-{task_num:02}");
                 let ev = format!("EV-{task_num:03}-issue-{issue_number}.json");
+                let issue_context = format!("{issue_title}\n{title}\n{body_markdown}");
                 let test_file = default_test_file_for_repo(
                     repo_root,
                     &task_id.to_lowercase().replace('-', "_"),
+                    &issue_context,
                 );
                 let layer = infer_layer(&test_file);
                 let expected = infer_expected_files(&test_file);
@@ -129,7 +131,9 @@ impl IssueBodyAtomizer {
         }
 
         let task_id = "TASK-001".to_string();
-        let test_file = default_test_file_for_repo(repo_root, &format!("issue_{issue_number}"));
+        let issue_context = format!("{issue_title}\n{body_markdown}");
+        let test_file =
+            default_test_file_for_repo(repo_root, &format!("issue_{issue_number}"), &issue_context);
         let layer = infer_layer(&test_file);
         let expected = infer_expected_files(&test_file);
         let draft = AtomicTaskDraft {
@@ -333,8 +337,11 @@ fn is_supported_test_file(col: &str) -> bool {
         || lower.ends_with(".go")
 }
 
-fn default_test_file_for_repo(repo_root: &Path, stem: &str) -> String {
+fn default_test_file_for_repo(repo_root: &Path, stem: &str, issue_context: &str) -> String {
     if repo_root.join("Cargo.toml").exists() {
+        if let Some(member) = resolve_cargo_workspace_member(repo_root, issue_context) {
+            return format!("{member}/tests/{stem}_tests.rs");
+        }
         return format!("tests/{stem}_tests.rs");
     }
     if repo_root.join("package.json").exists() || repo_root.join("tsconfig.json").exists() {
@@ -361,6 +368,242 @@ fn default_test_file_for_repo(repo_root: &Path, stem: &str) -> String {
         return format!("tests/{stem}_test.go");
     }
     format!("tests/{stem}_tests.rs")
+}
+
+/// Resolves the target workspace member relative path when `repo_root/Cargo.toml`
+/// defines a Cargo virtual workspace (`[workspace]` without `[package]`).
+fn resolve_cargo_workspace_member(repo_root: &Path, issue_context: &str) -> Option<String> {
+    let manifest = std::fs::read_to_string(repo_root.join("Cargo.toml")).ok()?;
+    if !has_toml_section(&manifest, "workspace") || has_toml_section(&manifest, "package") {
+        return None;
+    }
+
+    let excludes = parse_toml_string_array(&manifest, "workspace", "exclude");
+    let raw_members = parse_toml_string_array(&manifest, "workspace", "members");
+    let members = expand_workspace_members(repo_root, &raw_members, &excludes);
+    if members.is_empty() {
+        return None;
+    }
+
+    let context_lower = issue_context.to_ascii_lowercase();
+    let best_match = members
+        .iter()
+        .filter_map(|member| {
+            let pkg_name = read_package_name(&repo_root.join(member).join("Cargo.toml"))
+                .unwrap_or_else(|| {
+                    Path::new(member)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(member)
+                        .to_string()
+                });
+            let dir_name = Path::new(member)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(member);
+            let score = score_member_match(&context_lower, member, &pkg_name, dir_name);
+            (score > 0).then_some((score, member.as_str()))
+        })
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, member)| member.to_string());
+
+    if best_match.is_some() {
+        return best_match;
+    }
+
+    let default_members = parse_toml_string_array(&manifest, "workspace", "default-members");
+    for candidate in default_members {
+        let normalized = normalize_rel_path(&candidate);
+        if members.iter().any(|m| m == &normalized) {
+            return Some(normalized);
+        }
+    }
+
+    members.into_iter().next()
+}
+
+fn has_toml_section(toml: &str, section: &str) -> bool {
+    let expected = format!("[{section}]");
+    toml.lines().any(|line| {
+        let trimmed = line.split('#').next().unwrap_or("").trim();
+        trimmed == expected
+    })
+}
+
+fn parse_toml_string_array(toml: &str, section: &str, key: &str) -> Vec<String> {
+    let target_section = format!("[{section}]");
+    let mut in_section = false;
+    let mut collecting = false;
+    let mut collected = String::new();
+
+    for line in toml.lines() {
+        let clean = strip_toml_comment(line).trim();
+        if clean.is_empty() {
+            continue;
+        }
+        if clean.starts_with('[') && !collecting {
+            in_section = clean == target_section;
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if !collecting {
+            if let Some((lhs, rhs)) = clean.split_once('=')
+                && lhs.trim() == key
+            {
+                collecting = true;
+                collected.push_str(rhs);
+                if rhs.contains(']') {
+                    break;
+                }
+            }
+        } else {
+            collected.push(' ');
+            collected.push_str(clean);
+            if clean.contains(']') {
+                break;
+            }
+        }
+    }
+
+    extract_quoted_strings(&collected)
+}
+
+fn strip_toml_comment(line: &str) -> &str {
+    let mut in_double = false;
+    let mut in_single = false;
+    for (idx, ch) in line.char_indices() {
+        match ch {
+            '"' if !in_single => in_double = !in_double,
+            '\'' if !in_double => in_single = !in_single,
+            '#' if !in_double && !in_single => return &line[..idx],
+            _ => {}
+        }
+    }
+    line
+}
+
+fn extract_quoted_strings(raw: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '"' || ch == '\'' {
+            let quote = ch;
+            let mut item = String::new();
+            for next in chars.by_ref() {
+                if next == quote {
+                    break;
+                }
+                item.push(next);
+            }
+            if !item.is_empty() {
+                items.push(item);
+            }
+        }
+    }
+    items
+}
+
+fn expand_workspace_members(
+    repo_root: &Path,
+    patterns: &[String],
+    excludes: &[String],
+) -> Vec<String> {
+    let normalized_excludes: Vec<String> = excludes.iter().map(|e| normalize_rel_path(e)).collect();
+    let mut members = Vec::new();
+
+    for pattern in patterns {
+        let norm = normalize_rel_path(pattern);
+        if let Some(prefix) = norm.strip_suffix("/*") {
+            let parent = repo_root.join(prefix);
+            if let Ok(entries) = std::fs::read_dir(parent) {
+                let mut subdirs: Vec<String> = entries
+                    .flatten()
+                    .filter_map(|entry| {
+                        let path = entry.path();
+                        if path.is_dir() && path.join("Cargo.toml").exists() {
+                            let name = entry.file_name().to_string_lossy().to_string();
+                            let rel = if prefix.is_empty() {
+                                name
+                            } else {
+                                format!("{prefix}/{name}")
+                            };
+                            Some(rel)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                subdirs.sort();
+                for sub in subdirs {
+                    if !normalized_excludes.iter().any(|ex| ex == &sub) && !members.contains(&sub) {
+                        members.push(sub);
+                    }
+                }
+            }
+        } else if !norm.is_empty()
+            && !normalized_excludes.iter().any(|ex| ex == &norm)
+            && repo_root.join(&norm).join("Cargo.toml").exists()
+            && !members.contains(&norm)
+        {
+            members.push(norm);
+        }
+    }
+
+    members
+}
+
+fn normalize_rel_path(raw: &str) -> String {
+    raw.trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn read_package_name(manifest_path: &Path) -> Option<String> {
+    let content = std::fs::read_to_string(manifest_path).ok()?;
+    let mut in_package = false;
+    for line in content.lines() {
+        let clean = strip_toml_comment(line).trim();
+        if clean.is_empty() {
+            continue;
+        }
+        if clean.starts_with('[') {
+            in_package = clean == "[package]";
+            continue;
+        }
+        if in_package
+            && let Some((lhs, rhs)) = clean.split_once('=')
+            && lhs.trim() == "name"
+        {
+            return extract_quoted_strings(rhs).into_iter().next();
+        }
+    }
+    None
+}
+
+fn score_member_match(
+    context_lower: &str,
+    member_path: &str,
+    pkg_name: &str,
+    dir_name: &str,
+) -> usize {
+    let member_lower = member_path.to_ascii_lowercase();
+    if context_lower.contains(&member_lower) {
+        return 1000 + member_lower.len();
+    }
+    let pkg_lower = pkg_name.to_ascii_lowercase();
+    let pkg_snake = pkg_lower.replace('-', "_");
+    if context_lower.contains(&pkg_lower) || context_lower.contains(&pkg_snake) {
+        return 100 + pkg_lower.len();
+    }
+    let dir_lower = dir_name.to_ascii_lowercase();
+    if dir_lower != pkg_lower && context_lower.contains(&dir_lower) {
+        return 100 + dir_lower.len();
+    }
+    0
 }
 
 fn infer_expected_files(test_file: &str) -> Vec<String> {

@@ -313,3 +313,18 @@ fn test_red_verifier_approves_10_passed_and_1_failed() {
         result
     );
 }
+
+#[test]
+fn test_red_verifier_prefers_error_line_over_manifest_warning_in_snippet() {
+    let stderr = "warning: crates/trustkit-cli/Cargo.toml: file `src/main.rs` found to be present in multiple build targets\nwarning: `trustkit-cli` (manifest) generated 1 warning\nerror: no test target named `issue_80_tests` in default-run packages";
+    let result = RedVerifier::verify("TASK-001", 101, "", stderr);
+    match result {
+        Err(DomainViolation::CompilationFailureInRedPhaseFault { reason, .. }) => {
+            assert!(
+                reason.contains("no test target named"),
+                "Expected error line in reason, got: {reason}"
+            );
+        }
+        other => panic!("Expected CompilationFailureInRedPhaseFault, got: {other:?}"),
+    }
+}

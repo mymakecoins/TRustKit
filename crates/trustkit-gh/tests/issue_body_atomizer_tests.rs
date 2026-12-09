@@ -136,3 +136,101 @@ fn test_atomize_issue_table_accepts_non_rust_test_extensions() {
     assert_eq!(drafts[0].target_test_file, "tests/auth.test.ts");
     assert_eq!(drafts[1].target_test_file, "tests/test_worker.py");
 }
+
+#[test]
+fn test_atomize_issue_in_cargo_virtual_workspace_targets_mentioned_member() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[workspace]\nmembers = [\n    \"crates/alpha-core\",\n    \"crates/alpha-orch\",\n]\n",
+    )
+    .expect("write workspace Cargo.toml");
+    std::fs::create_dir_all(dir.path().join("crates/alpha-core")).expect("mkdir alpha-core");
+    std::fs::write(
+        dir.path().join("crates/alpha-core/Cargo.toml"),
+        "[package]\nname = \"alpha-core\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("write alpha-core Cargo.toml");
+    std::fs::create_dir_all(dir.path().join("crates/alpha-orch")).expect("mkdir alpha-orch");
+    std::fs::write(
+        dir.path().join("crates/alpha-orch/Cargo.toml"),
+        "[package]\nname = \"alpha-orch\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("write alpha-orch Cargo.toml");
+
+    let drafts = IssueBodyAtomizer::atomize_issue_in_dir(
+        80,
+        "[TEST-ORCH] Cobertura de testes",
+        "Em crates/alpha-orch/src/reporter.rs faltam testes.",
+        dir.path(),
+    )
+    .expect("atomize in virtual workspace");
+
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(
+        drafts[0].target_test_file,
+        "crates/alpha-orch/tests/issue_80_tests.rs"
+    );
+    assert!(
+        drafts[0]
+            .expected_files
+            .contains(&"crates/alpha-orch/tests/issue_80_tests.rs".to_string())
+    );
+}
+
+#[test]
+fn test_atomize_issue_in_cargo_virtual_workspace_falls_back_to_first_member() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/alpha-core\", \"crates/alpha-orch\"]\n",
+    )
+    .expect("write workspace Cargo.toml");
+    std::fs::create_dir_all(dir.path().join("crates/alpha-core")).expect("mkdir alpha-core");
+    std::fs::write(
+        dir.path().join("crates/alpha-core/Cargo.toml"),
+        "[package]\nname = \"alpha-core\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("write alpha-core Cargo.toml");
+    std::fs::create_dir_all(dir.path().join("crates/alpha-orch")).expect("mkdir alpha-orch");
+    std::fs::write(
+        dir.path().join("crates/alpha-orch/Cargo.toml"),
+        "[package]\nname = \"alpha-orch\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("write alpha-orch Cargo.toml");
+
+    let drafts = IssueBodyAtomizer::atomize_issue_in_dir(
+        99,
+        "Generic improvement",
+        "No crate path mentioned in body.",
+        dir.path(),
+    )
+    .expect("atomize fallback in virtual workspace");
+
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(
+        drafts[0].target_test_file,
+        "crates/alpha-core/tests/issue_99_tests.rs"
+    );
+}
+
+#[test]
+fn test_atomize_issue_in_cargo_root_package_keeps_root_tests_dir() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"single-crate\"\nversion = \"0.1.0\"\n",
+    )
+    .expect("write root Cargo.toml");
+
+    let drafts = IssueBodyAtomizer::atomize_issue_in_dir(
+        5,
+        "Single crate fix",
+        "Fix root crate parser.",
+        dir.path(),
+    )
+    .expect("atomize in root crate");
+
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].target_test_file, "tests/issue_5_tests.rs");
+}

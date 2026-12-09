@@ -36,19 +36,7 @@ impl RedVerifier {
             || combined_lower.contains("missing script:")
             || combined_lower.contains("enoent")
         {
-            let snippet = if !stderr.trim().is_empty() {
-                stderr
-                    .trim()
-                    .lines()
-                    .next()
-                    .unwrap_or("test runner failure")
-            } else {
-                stdout
-                    .trim()
-                    .lines()
-                    .next()
-                    .unwrap_or("test runner failure")
-            };
+            let snippet = Self::extract_error_snippet(stderr, stdout);
             return Err(DomainViolation::CompilationFailureInRedPhaseFault {
                 task_id: task_id.to_string(),
                 reason: format!(
@@ -99,6 +87,38 @@ impl RedVerifier {
             }
         }
         None
+    }
+
+    /// Selects the first error-bearing diagnostic line over leading compiler warnings.
+    fn extract_error_snippet<'a>(stderr: &'a str, stdout: &'a str) -> &'a str {
+        let error_markers = [
+            "error[e",
+            "error:",
+            "could not compile",
+            "compilation failed",
+            "no test target named",
+            "could not find `cargo.toml`",
+            "command not found",
+            "err_pnpm_no_script",
+            "missing script:",
+            "enoent",
+        ];
+        for source in [stderr, stdout] {
+            if let Some(line) = source.lines().map(str::trim).find(|l| {
+                !l.is_empty()
+                    && error_markers
+                        .iter()
+                        .any(|m| l.to_ascii_lowercase().contains(m))
+            }) {
+                return line;
+            }
+        }
+        stderr
+            .lines()
+            .chain(stdout.lines())
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .unwrap_or("test runner failure")
     }
 }
 

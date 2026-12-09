@@ -292,23 +292,32 @@ impl AutonomousWaveOrchestrator {
 
         (
             "cargo".to_string(),
-            Self::resolve_test_args(target_test_file, task_id),
+            Self::resolve_test_args_in_dir(worktree_root, target_test_file, task_id),
         )
     }
 
-    fn resolve_test_args(target_test_file: &str, task_id: &str) -> Vec<String> {
+    fn resolve_test_args_in_dir(
+        repo_root: &Path,
+        target_test_file: &str,
+        task_id: &str,
+    ) -> Vec<String> {
         if !target_test_file.is_empty() {
             let path = Path::new(target_test_file);
-            let pkg = if target_test_file.starts_with("crates/") {
-                path.iter().nth(1).and_then(|s| s.to_str())
-            } else {
-                None
-            };
+            let pkg = Self::resolve_cargo_package_name(repo_root, path).or_else(|| {
+                if target_test_file.starts_with("crates/") {
+                    path.iter()
+                        .nth(1)
+                        .and_then(|s| s.to_str())
+                        .map(str::to_string)
+                } else {
+                    None
+                }
+            });
             if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
                 let mut args = vec!["test".to_string()];
                 if let Some(p) = pkg {
                     args.push("-p".to_string());
-                    args.push(p.to_string());
+                    args.push(p);
                 }
                 if target_test_file.contains("/tests/") || target_test_file.starts_with("tests/") {
                     args.push("--test".to_string());
@@ -337,6 +346,47 @@ impl AutonomousWaveOrchestrator {
             "--".to_string(),
             task_id.to_lowercase().replace('-', "_"),
         ]
+    }
+
+    /// Walks ancestor directories of `rel_test_path` strictly below `repo_root` to find a member `[package]` name.
+    fn resolve_cargo_package_name(repo_root: &Path, rel_test_path: &Path) -> Option<String> {
+        let mut cursor = repo_root.join(rel_test_path);
+        while cursor.pop() {
+            if cursor == repo_root {
+                break;
+            }
+            let manifest = cursor.join("Cargo.toml");
+            if let Ok(content) = std::fs::read_to_string(&manifest)
+                && let Some(name) = Self::extract_cargo_package_name(&content)
+            {
+                return Some(name);
+            }
+        }
+        None
+    }
+
+    fn extract_cargo_package_name(manifest: &str) -> Option<String> {
+        let mut in_package = false;
+        for line in manifest.lines() {
+            let trimmed = line.split('#').next().unwrap_or("").trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if trimmed.starts_with('[') {
+                in_package = trimmed == "[package]";
+                continue;
+            }
+            if in_package
+                && let Some((lhs, rhs)) = trimmed.split_once('=')
+                && lhs.trim() == "name"
+            {
+                let value = rhs.trim().trim_matches('"').trim_matches('\'').trim();
+                if !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+        }
+        None
     }
 
     pub fn execute_wave_loop(
