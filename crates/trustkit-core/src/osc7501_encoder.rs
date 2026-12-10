@@ -6,6 +6,7 @@
 // Constitutional Principle VII: Zero Emojis and Zero AI Trailers.
 
 use crate::errors::DomainViolation;
+use std::io::{self, IsTerminal, Write};
 
 const BASE64_CHARS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -101,4 +102,26 @@ pub fn encode_osc7501(payload: &Osc7501Payload) -> Result<String, DomainViolatio
     }
 
     Ok(format!("\x1b]7501;{}\x1b\\", fields.join(":")))
+}
+
+/// Evaluates whether OSC 7501 telemetry should be emitted given TTY status and `TRUSTKIT_OSC7501`.
+pub fn should_emit_osc7501_for_env(stderr_is_tty: bool, env_override: Option<&str>) -> bool {
+    match env_override.map(str::trim) {
+        Some("1") | Some("true") | Some("TRUE") => true,
+        Some("0") | Some("false") | Some("FALSE") => false,
+        _ => stderr_is_tty,
+    }
+}
+
+/// Encodes and writes an OSC 7501 payload to stderr when enabled (TTY or `TRUSTKIT_OSC7501=1`).
+pub fn emit_osc7501_to_stderr(payload: &Osc7501Payload) {
+    let env_val = std::env::var("TRUSTKIT_OSC7501").ok();
+    if !should_emit_osc7501_for_env(io::stderr().is_terminal(), env_val.as_deref()) {
+        return;
+    }
+    if let Ok(encoded) = encode_osc7501(payload) {
+        let mut err = io::stderr().lock();
+        let _ = err.write_all(encoded.as_bytes());
+        let _ = err.flush();
+    }
 }
