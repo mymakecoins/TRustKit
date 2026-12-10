@@ -38,6 +38,7 @@
    - [4.4 Protecao Proativa com Fast Hooks (`tk hook`)](#44-protecao-proativa-com-fast-hooks-tk-hook)
    - [4.5 Servidor Nativo MCP — 23 Ferramentas Expostas (`tk mcp`)](#45-servidor-nativo-mcp--23-ferramentas-expostas-tk-mcp)
    - [4.6 Auditoria Global Pre-Release (`tk audit security`)](#46-auditoria-global-pre-release-tk-audit-security)
+   - [4.7 Integracao Opcional com Herdr (OSC 7501 e Plugin)](#47-integracao-opcional-com-herdr-osc-7501-e-plugin)
 5. [Perguntas Frequentes (FAQ)](#5-perguntas-frequentes-faq)
 6. [Guia de Solucao de Problemas (Troubleshooting)](#6-guia-de-solucao-de-problemas-troubleshooting)
    - [6.1 Tabela de Codigos de Saida Semanticos (POSIX)](#61-tabela-de-codigos-de-saida-semanticos-posix)
@@ -671,6 +672,43 @@ tk mcp
 
 ```bash
 tk audit security --profile standard --scope . --output-dir .trustkit/audits/security
+```
+
+### 4.7 Integracao Opcional com Herdr (OSC 7501 e Plugin)
+
+O TRustKit nao possui dependencia obrigatoria do **Herdr** (`herdr.dev`). Quando voce executa o `trustkit` / `tk` dentro de um terminal do Herdr (ou outro terminal compativel com o protocolo aberto `OSC 7501`, como o Ghostty), o binario emite telemetria estruturada de estado automaticamente em `stderr` sem interferir no `stdout` `--json`.
+
+#### Regras de Emissao da Telemetria (`TRUSTKIT_OSC7501`)
+
+| Situacao | Comportamento | Observacao |
+| :--- | :--- | :--- |
+| `stderr` conectado a TTY (padrao) | Emite `OSC 7501` em `stderr` | Barra lateral do Herdr exibe `working`, `blocked`, `done` e `error` em tempo real. |
+| Pipe ou CI (`stderr` nao-TTY) | Suprimido automaticamente | Evita sequencias ANSI em logs, pipes e captures `--json`. |
+| `TRUSTKIT_OSC7501=1` (ou `true`) | Forca emissao em `stderr` | Util para wrappers headless que leem `stderr` separado do `stdout` JSON. |
+| `TRUSTKIT_OSC7501=0` (ou `false`) | Desativa explicitamente | Suprime `OSC 7501` mesmo dentro de um TTY interativo. |
+
+#### Eventos Emitidos no Ciclo Autonomo (`tk auto`)
+
+- **`working`:** Inicio de Milestone/Feature/Wave/Task e progresso percentual por etapa (`WORKTREE` 15%, `RED` 30%, `BUILDER` 50%, `GREEN` 75%, `REVIEW` 90%, `MERGE` 100%) e por Gate (`1..5`).
+- **`blocked` (`kind=approval`):** Emitido antes da leitura de `stdin` quando `tk auto` aguarda confirmacao humana por ausencia de `--agent-cmd`.
+- **`done`:** Emitido ao concluir o Gate 6 ou `FeatureCompleted` (100%).
+- **`error`:** Emitido se o operador abortar a confirmacao interativa.
+
+#### Boas Praticas de Uso com o Herdr (Acoplamento Zero)
+
+1. **Execute dentro do workspace do projeto:** rode `tk auto --spec ... --agent-cmd claude` ou `tk wave run` direto em um pane do Herdr para acompanhar cada etapa sem screen scraping.
+2. **Worktrees sob governanca do TRustKit:** nao substitua as worktrees do `StatefulWorktreeSandbox` pelo comando de worktree do Herdr; deixe o TRustKit criar, isolar portas/bancos e executar o `SafeWorktreeMerge`, e apenas abra a pasta visualmente quando quiser inspecionar:
+
+```bash
+# Abre uma worktree provisionada pelo TRustKit em um workspace visual do Herdr:
+herdr workspace create --cwd .trustkit/worktrees/TASK-001 --label "TASK-001"
+```
+
+3. **Plugin externo opcional (`herdr-plugin.toml`):** para consultar `next_steps` e status do `.trustkit/state.db` direto pela paleta de acoes do Herdr sem acoplar o binario Rust, mantenha um manifesto fora do repositorio (ex.: `~/.config/herdr/plugins/trustkit/herdr-plugin.toml`) invocando `trustkit status --json` e registre com:
+
+```bash
+mkdir -p ~/.config/herdr/plugins/trustkit/actions ~/.config/herdr/plugins/trustkit/hooks
+herdr plugin link ~/.config/herdr/plugins/trustkit
 ```
 
 ---

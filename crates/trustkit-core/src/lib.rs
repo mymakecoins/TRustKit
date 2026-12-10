@@ -29,6 +29,7 @@ pub mod module_depth_entities;
 pub mod next_step_guidance;
 pub mod next_step_status_policy;
 pub mod osc7501_encoder;
+pub mod osc7501_event_mapper;
 pub mod port_dtos;
 pub mod ports;
 pub mod security_review_policy;

@@ -8,7 +8,7 @@
 use crate::async_supervisor::AsyncExecutionSupervisor;
 use crate::pty_socket_adapter::PtySocketAdapter;
 use std::path::PathBuf;
-use trustkit_core::entities::{Osc7501Payload, RuntimeBackendMode, encode_osc7501};
+use trustkit_core::entities::{Osc7501Payload, RuntimeBackendMode, emit_osc7501_to_stderr};
 use trustkit_core::errors::DomainViolation;
 
 #[derive(Debug, Clone)]
@@ -110,7 +110,7 @@ impl SupervisorRuntimeSelector {
                 resolved.fallback_triggered
             ),
         };
-        let _ = encode_osc7501(&payload);
+        emit_osc7501_to_stderr(&payload);
 
         Ok(resolved)
     }

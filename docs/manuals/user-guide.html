@@ -250,6 +250,7 @@
         <li><a href="#memory">7. Memoria Perene</a></li>
         <li><a href="#graph">8. Grafo Estrutural</a></li>
         <li><a href="#cheatsheet">9. Referencia Rapida</a></li>
+        <li><a href="#herdr">10. Uso Opcional com Herdr</a></li>
       </ul>
     </nav>
   </aside>
@@ -621,6 +622,21 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
           </tr>
         </tbody>
       </table>
+    </section>
+
+    <section id="herdr">
+      <h2>10. Uso Opcional com Herdr (OSC 7501 e Plugin Externo)</h2>
+      <p>O TRustKit opera sem nenhuma dependencia do <strong>Herdr</strong> (<code>herdr.dev</code>), mas quando executado dentro de um workspace do Herdr (ou outro terminal com parser <code>OSC 7501</code>, como o Ghostty) emite estados operacionais em <code>stderr</code> sem poluir <code>stdout</code> <code>--json</code>:</p>
+      <ul>
+        <li><strong>Deteccao automatica por TTY:</strong> emite <code>\x1b]7501;...\x1b\\</code> em <code>stderr</code> quando conectado a um TTY, e silencia automaticamente em pipes/CI.</li>
+        <li><strong>Controle explicito via ambiente:</strong> use <code>TRUSTKIT_OSC7501=1</code> para forcar emissao em <code>stderr</code> ou <code>TRUSTKIT_OSC7501=0</code> para desativar mesmo em TTY.</li>
+        <li><strong>Estados emitidos por <code>trustkit auto</code> e <code>SupervisorRuntimeSelector</code>:</strong> <code>working</code> (etapas <code>WORKTREE</code> 15%, <code>RED</code> 30%, <code>BUILDER</code> 50%, <code>GREEN</code> 75%, <code>REVIEW</code> 90%, <code>MERGE</code> 100%), <code>blocked</code> (confirmacao humana sem <code>--agent-cmd</code>), <code>done</code> (Gate 6 / <code>FeatureCompleted</code>) e <code>error</code>.</li>
+      </ul>
+      <pre><code># Mantenha criacao/merge no StatefulWorktreeSandbox e abra a worktree visualmente no Herdr:
+herdr workspace create --cwd &lt;worktree&gt; --label "TASK-001"
+
+# Ou registre um herdr-plugin.toml externo consumindo trustkit status --json:
+herdr plugin link ~/.config/herdr/plugins/trustkit</code></pre>
     </section>
 
     <footer>

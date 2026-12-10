@@ -9,6 +9,7 @@ use serde::Serialize;
 use std::io::{self, Write};
 use std::sync::Mutex;
 use trustkit_core::auto_progress_entities::{AutoExecutionEvent, AutoProgressObserverPort};
+use trustkit_core::entities::{emit_osc7501_to_stderr, osc7501_payload_from_auto_event};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct JsonAutoExecutionEvent {
@@ -65,5 +66,8 @@ impl AutoProgressObserverPort for CliAutoProgressPresenter {
             }
             let _ = out.flush();
         }
+
+        let osc_payload = osc7501_payload_from_auto_event(event);
+        emit_osc7501_to_stderr(&osc_payload);
     }
 }

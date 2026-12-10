@@ -19,7 +19,8 @@ use trustkit_core::auto_progress_entities::{
 };
 use trustkit_core::entities::{
     CriticKind, CycleStatus, EvidenceKind, ExecutionEvidence, FeatureStatus, GateStage,
-    GateVerdict, MilestoneStatus, NextStepRecommendation, NextStepResolver, SpecificationV2,
+    GateVerdict, MilestoneStatus, NextStepRecommendation, NextStepResolver, Osc7501Payload,
+    SpecificationV2, emit_osc7501_to_stderr,
 };
 use trustkit_core::errors::DomainViolation;
 use trustkit_core::ports::{
@@ -69,12 +70,41 @@ fn confirm_builder_agent_if_missing(
     print!("[trustkit] Deseja continuar mesmo assim sem --agent-cmd? [s/N]: ");
     let _ = io::stdout().flush();
 
+    emit_osc7501_to_stderr(&Osc7501Payload {
+        state: "blocked".to_string(),
+        id: "auto_cmd".to_string(),
+        kind: "approval".to_string(),
+        progress: None,
+        app: "trustkit".to_string(),
+        title: "Builder agent confirmation".to_string(),
+        msg: "Awaiting confirmation to run without --agent-cmd".to_string(),
+    });
+
     let mut line = String::new();
     let _ = io::stdin().lock().read_line(&mut line);
     let trimmed = line.trim().to_lowercase();
     if trimmed == "s" || trimmed == "sim" || trimmed == "y" || trimmed == "yes" {
+        emit_osc7501_to_stderr(&Osc7501Payload {
+            state: "working".to_string(),
+            id: "auto_cmd".to_string(),
+            kind: "approval".to_string(),
+            progress: None,
+            app: "trustkit".to_string(),
+            title: "Builder agent confirmation".to_string(),
+            msg: "Confirmed proceeding without --agent-cmd".to_string(),
+        });
         return Ok(());
     }
+
+    emit_osc7501_to_stderr(&Osc7501Payload {
+        state: "error".to_string(),
+        id: "auto_cmd".to_string(),
+        kind: "approval".to_string(),
+        progress: None,
+        app: "trustkit".to_string(),
+        title: "Builder agent confirmation".to_string(),
+        msg: "Execution aborted by user".to_string(),
+    });
 
     Err(DomainViolation::InfrastructureBoundaryFault {
         subsystem: "auto_cmd".to_string(),
