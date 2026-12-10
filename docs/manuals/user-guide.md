@@ -388,3 +388,17 @@ trustkit graph path --source "src/lib.rs::SddCycle" --target "crates/trustkit-db
 | `trustkit graph` | Analisa grafo de dependencias AST, acoplamento e saude arquitetural. |
 | `trustkit hook` | Hooks deterministicos de ciclo de sessao (`session-start`, `prompt-submit`, `stop`) e interceptacao `pre-tool` (< 3ms). |
 | `trustkit update` | Auto-atualizacao nativa com disjuntor semantico AST (`tk update [--check|--force]`). |
+
+---
+
+## 10. Uso Opcional com Herdr (OSC 7501 e Plugin Externo)
+
+O TRustKit opera sem nenhuma dependencia do **Herdr** (`herdr.dev`), mas quando executado dentro de um workspace do Herdr (ou outro terminal com parser `OSC 7501`, como o Ghostty) emite estados operacionais em `stderr` sem poluir `stdout` `--json`:
+
+- **Deteccao automatica por TTY:** emite `\x1b]7501;...\x1b\\` em `stderr` quando `stderr` esta conectado a um TTY, e silencia automaticamente em pipes/CI.
+- **Controle explicito via ambiente:** use `TRUSTKIT_OSC7501=1` para forcar emissao em `stderr` ou `TRUSTKIT_OSC7501=0` para desativar mesmo em TTY.
+- **Estados emitidos por `trustkit auto` e `SupervisorRuntimeSelector`:**
+  - `working`: marcos e progresso percentual por etapa (`WORKTREE` 15%, `RED` 30%, `BUILDER` 50%, `GREEN` 75%, `REVIEW` 90%, `MERGE` 100%).
+  - `blocked` (`kind=approval`): aguarda confirmacao humana quando `--agent-cmd` nao foi informado.
+  - `done` / `error`: conclusao no Gate 6 (`FeatureCompleted`) ou aborto manual na confirmacao.
+- **Worktrees e plugin fora do repo:** mantenha criacao, sandbox (`StatefulWorktreeSandbox`) e merge sob controle do `trustkit` e apenas abra visualmente no Herdr quando precisar (`herdr workspace create --cwd <worktree>`), ou linke um `herdr-plugin.toml` externo em `~/.config/herdr/plugins/trustkit` chamando `trustkit status --json`.

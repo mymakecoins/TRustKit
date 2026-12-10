@@ -619,6 +619,7 @@
         <li><a href="#fast-hooks" class="nav-link">Fast Hooks de Protecao</a></li>
         <li><a href="#servidor-mcp" class="nav-link">Servidor MCP Nativo (23 Tools)</a></li>
         <li><a href="#auditoria-security" class="nav-link">Auditoria Pre-Release</a></li>
+        <li><a href="#integracao-herdr" class="nav-link">Herdr (OSC 7501 &amp; Plugin)</a></li>
 
         <li class="nav-group-title">Suporte &amp; Referencia</li>
         <li><a href="#faq" class="nav-link">Perguntas Frequentes (FAQ)</a></li>
@@ -1705,6 +1706,66 @@ tk hook pre-tool --command "git add ."</code></pre>
         <div class="code-container">
           <div class="code-header"><span>Auditoria de Seguranca Global</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
           <pre><code>tk audit security --profile standard --scope . --output-dir .trustkit/audits/security</code></pre>
+        </div>
+      </div>
+
+      <!-- 4.7 Integracao Opcional com Herdr -->
+      <div id="integracao-herdr">
+        <h3>4.7 Integracao Opcional com Herdr (<code>OSC 7501</code> e Plugin)</h3>
+        <p>
+          O TRustKit nao possui dependencia obrigatoria do <strong>Herdr</strong> (<code>herdr.dev</code>). Quando executado dentro de um terminal do Herdr
+          (ou outro terminal compativel com o protocolo aberto <code>OSC 7501</code>, como o Ghostty), o binario emite telemetria estruturada de estado
+          automaticamente em <code>stderr</code> sem interferir no <code>stdout</code> <code>--json</code>.
+        </p>
+
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Situacao</th>
+                <th>Comportamento</th>
+                <th>Observacao</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>stderr</code> conectado a TTY (padrao)</td>
+                <td>Emite <code>OSC 7501</code> em <code>stderr</code></td>
+                <td>Barra lateral do Herdr exibe <code>working</code>, <code>blocked</code>, <code>done</code> e <code>error</code> em tempo real.</td>
+              </tr>
+              <tr>
+                <td>Pipe ou CI (<code>stderr</code> nao-TTY)</td>
+                <td>Suprimido automaticamente</td>
+                <td>Evita sequencias ANSI em logs, pipes e captures <code>--json</code>.</td>
+              </tr>
+              <tr>
+                <td><code>TRUSTKIT_OSC7501=1</code> (ou <code>true</code>)</td>
+                <td>Forca emissao em <code>stderr</code></td>
+                <td>Util para wrappers headless que leem <code>stderr</code> separado do <code>stdout</code> JSON.</td>
+              </tr>
+              <tr>
+                <td><code>TRUSTKIT_OSC7501=0</code> (ou <code>false</code>)</td>
+                <td>Desativa explicitamente</td>
+                <td>Suprime <code>OSC 7501</code> mesmo dentro de um TTY interativo.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul>
+          <li><strong><code>working</code>:</strong> inicio de Milestone/Feature/Wave/Task e progresso percentual por etapa (<code>WORKTREE</code> 15%, <code>RED</code> 30%, <code>BUILDER</code> 50%, <code>GREEN</code> 75%, <code>REVIEW</code> 90%, <code>MERGE</code> 100%) e Gates <code>1..5</code>.</li>
+          <li><strong><code>blocked</code> (<code>kind=approval</code>):</strong> emitido antes da leitura de <code>stdin</code> quando <code>tk auto</code> aguarda confirmacao humana por ausencia de <code>--agent-cmd</code>.</li>
+          <li><strong><code>done</code> / <code>error</code>:</strong> conclusao no Gate 6 (<code>FeatureCompleted</code>) ou aborto manual na confirmacao interativa.</li>
+        </ul>
+
+        <div class="code-container">
+          <div class="code-header"><span>Abrir Worktree Provisionada e Linkar Plugin Externo</span><button class="btn-copy" onclick="copyCode(this)">Copiar</button></div>
+          <pre><code># Mantenha criacao/merge sob controle do StatefulWorktreeSandbox e abra visualmente quando precisar:
+herdr workspace create --cwd .trustkit/worktrees/TASK-001 --label "TASK-001"
+
+# Plugin externo fora do repositorio consumindo `trustkit status --json`:
+mkdir -p ~/.config/herdr/plugins/trustkit/actions ~/.config/herdr/plugins/trustkit/hooks
+herdr plugin link ~/.config/herdr/plugins/trustkit</code></pre>
         </div>
       </div>
     </section>
